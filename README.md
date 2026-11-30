@@ -55,6 +55,10 @@ and plenty.
 
 ## Version history
 
+### 0.15.3 — 2026-11-30 — Churech safety limiting on wet only
+
+- **Wet-only safety limiting (`Churech.h`).** Moves the `-0.3 dBFS` stereo-linked peak limiter and `SafetyCeiling` onto the wet signal only and removes the per-channel `-1 dBFS` wet soft clipper (`SoftLimit`), so hot dry signals pass bit-exact and unlimited at every `Mix` while the church return remains bounded under `0 dBFS`.
+
 ### 0.15.2 — 2026-11-27 — coherent stereo early reflections, smart Freeze capture, DC blocker
 
 - **Stereo early reflections, Freeze, and DC safety (`Nave.h` and `Churech.h`).** Replaces alternating early difference signs in `Nave::Reflect()` with coherent ipsilateral/contralateral stereo projection (`0.65 * width`, raising hard-panned early L/R separation above `8 dB` while preserving zero-comb mono sum), enables Freeze armed on silence to capture a played phrase (`160 ms` fill before latching) while sleeping cleanly at `0%` CPU on silence, defers `Shape` rebuilds while frozen so switching `Type` mid-Freeze stays steady, and adds a `5 Hz` pre-church DC/subsonic blocker ahead of pre-delay and Freeze.

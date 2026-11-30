@@ -458,17 +458,18 @@ void DryPathPureAtZeroMix() {
     c.mix = 0.0;
     c.outputDb = 0.0;
     // Since 0.15.1, Distance, Seat, and Loft never alter the dry path at Mix = 0%.
+    // Since 0.15.3, the safety limiter acts on the wet signal only, leaving even hot dry signals bit-exact.
     c.distance = 1.0;
     c.seat = 1.0;
     c.loft = 0.0;
     auto hotSine = [](std::size_t i, int rate) {
-        return 0.96f * static_cast<float>(std::sin(kTwoPi * 440.0 * static_cast<double>(i) / rate));
+        return 1.6f * static_cast<float>(std::sin(kTwoPi * 440.0 * static_cast<double>(i) / rate));
     };
     const Take t = Play(c, hotSine, 0.2);
     double maxErr = 0.0;
     for (std::size_t i = 0; i < t.left.size(); ++i)
         maxErr = Max(maxErr, static_cast<double>(Max(Abs(t.left[i] - hotSine(i, 48000)), Abs(t.right[i] - hotSine(i, 48000)))));
-    Expect(maxErr == 0.0, "DryPurity", "-0.35 dBFS signal at Mix 0% is bit-exact clean even at Distance 100% / Seat R100", maxErr);
+    Expect(maxErr == 0.0, "DryPurity", "+4 dBFS signal at Mix 0% is bit-exact, never limited, even at Distance 100% / Seat R100", maxErr);
 }
 
 void SeatMonoSafeAndFastGlide() {
@@ -615,8 +616,29 @@ void StereoLinkedLimiterPreservesBalance() {
         }
     }
     const double ratio = std::sqrt(pL / (pR + 1.0e-30));
-    Expect(peak < 1.0f && Abs(ratio - 4.0) < 0.04, "StereoLinkedLimiter",
-           "peak limiter caps asymmetric +4 dBFS signal while preserving 4:1 L/R balance", ratio);
+    Expect(peak > 1.5f && Abs(ratio - 4.0) < 1.0e-4, "StereoLinkedLimiter",
+           "asymmetric +4 dBFS dry passes unlimited with its 4:1 L/R balance", ratio);
+
+    // And the wet path's stereo-linked limiter still holds a +12 dB Cathedral overload under 0 dBFS.
+    ch->Prepare(48000);
+    Churech::Controls wetHot = Wet();
+    wetHot.type = Churech::kCathedral;
+    wetHot.decay = 2.0;
+    wetHot.decayBass = 2.0;
+    wetHot.outputDb = 12.0;
+    ch->Set(wetHot);
+    float wetPeak = 0.0f;
+    for (int b = 0; b < 500; ++b) {
+        for (int i = 0; i < block; ++i) {
+            const double s = std::sin(kTwoPi * 90.0 * static_cast<double>(b * block + i) / 48000.0);
+            inL[static_cast<std::size_t>(i)] = static_cast<float>(0.9 * s);
+            inR[static_cast<std::size_t>(i)] = static_cast<float>(0.9 * s);
+        }
+        ch->Process(inL.data(), inR.data(), outL.data(), outR.data(), block);
+        for (int i = 0; i < block; ++i)
+            wetPeak = Max(wetPeak, Max(Abs(outL[static_cast<std::size_t>(i)]), Abs(outR[static_cast<std::size_t>(i)])));
+    }
+    Expect(wetPeak < 1.0f && wetPeak > 0.85f, "WetLimiter", "the church's +12 dB overload is held under 0 dBFS", wetPeak);
 }
 
 void BrightTrebleRelaxesAirCap() {

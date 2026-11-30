@@ -12,7 +12,7 @@
 //   Seat       listener lateral seat across the nave, shaping the direct
 //              sound (mono-safe ILD and head-shadow) and all early reflections
 //              symmetrically.
-//   Mod / Early / Freeze / Pre-delay / Cuts / Sidechain Duck / Safety Limiter.
+//   Mod / Early / Freeze / Pre-delay / Cuts / Sidechain Duck / Wet Safety Limiter.
 //
 // Runs natively at 44.1 kHz and 48 kHz with 0 samples of wet path latency;
 // above 48 kHz resamples only the church send/return through RateBridge while
@@ -255,16 +255,16 @@ public:
                 }
 
                 const float wd = wetGain * duckGain;
-                const float wetL = SoftLimit(wd * wetBuffer[0][static_cast<std::size_t>(i)]);
-                const float wetR = SoftLimit(wd * wetBuffer[1][static_cast<std::size_t>(i)]);
-                const float rawL = dry * seatedL + wetL;
-                const float rawR = dry * seatedR + wetR;
-                const float stereoPeak = Max(Abs(rawL), Abs(rawR));
+                const float wetL = wd * wetBuffer[0][static_cast<std::size_t>(i)];
+                const float wetR = wd * wetBuffer[1][static_cast<std::size_t>(i)];
+                const float stereoPeak = Max(Abs(wetL), Abs(wetR));
                 const float limCoeff = stereoPeak > limEnv ? limAttack : limRelease;
                 limEnv = Settled(limEnv + limCoeff * (stereoPeak - limEnv));
                 const float limGain = limEnv > kLimThresh ? (kLimThresh / limEnv) : 1.0f;
-                outLeft[i] = Settled(SafetyCeiling(rawL * limGain));
-                outRight[i] = Settled(SafetyCeiling(rawR * limGain));
+                const float safeWetL = SafetyCeiling(wetL * limGain);
+                const float safeWetR = SafetyCeiling(wetR * limGain);
+                outLeft[i] = Settled(dry * seatedL + safeWetL);
+                outRight[i] = Settled(dry * seatedR + safeWetR);
 
                 const float aL = Abs(outLeft[i]), aR = Abs(outRight[i]);
                 meterEnv[0] = aL > meterEnv[0] ? aL : Settled(meterEnv[0] * meterDecay);
@@ -304,9 +304,8 @@ private:
     static constexpr float kFloor = 1.0e-7f;
     static constexpr float kDuckFloorDb = -36.0f, kDuckRangeDb = 36.0f, kDuckDepthDb = 24.0f;
     static constexpr float kCornerGlide = 0.25f;
-    static constexpr float kLimitKnee = 0.8912509f, kLimitCeiling = 0.99f;         // -1.0 dBFS wet knee
-    static constexpr float kLimThresh = 0.9660509f;                                  // -0.3 dBFS stereo-linked peak limiter
-    static constexpr float kHeadroomKnee = 0.995f, kHeadroomCeiling = 0.999f;        // single-sample impulse safety guard
+    static constexpr float kLimThresh = 0.9660509f;                                  // -0.3 dBFS stereo-linked wet peak limiter
+    static constexpr float kHeadroomKnee = 0.995f, kHeadroomCeiling = 0.999f;        // single-sample wet impulse safety guard
 
     struct Pass { float low = 0.0f, band = 0.0f; };
     struct Filter { float g = 0.0f, k = 1.41421356f; };
@@ -321,7 +320,6 @@ private:
         const float y = knee + head * (d / (1.0f + d));
         return x >= 0.0f ? y : -y;
     }
-    static float SoftLimit(float x) { return RationalLimit(x, kLimitKnee, kLimitCeiling); }
     static float SafetyCeiling(float x) { return RationalLimit(x, kHeadroomKnee, kHeadroomCeiling); }
     static float LevelToMeter(float amp) {
         if (amp <= 1.0e-4f) return 0.0f;
