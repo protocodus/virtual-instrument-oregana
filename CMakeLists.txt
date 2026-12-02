@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.22)
 
-project(Oregana VERSION 0.15.4 LANGUAGES CXX)
+project(Oregana VERSION 0.15.5 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -59,8 +59,11 @@ else()
     set(OREGANA_WARNINGS -Wall -Wextra -Wpedantic -Wshadow)
 endif()
 
+add_subdirectory(External/ProtocodusDSP)
+
 add_library(OreganaDSP STATIC ${OREGANA_DSP_SOURCES} ${OREGANA_DSP_HEADERS})
 target_include_directories(OreganaDSP PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/Source")
+target_link_libraries(OreganaDSP PUBLIC Protocodus::DSP)
 target_compile_features(OreganaDSP PUBLIC cxx_std_20)
 set_target_properties(OreganaDSP PROPERTIES POSITION_INDEPENDENT_CODE ON)
 target_compile_options(OreganaDSP PRIVATE ${OREGANA_WARNINGS})
@@ -72,6 +75,7 @@ if(NOT MSVC)
     # header-only playing layer and the Churech effect.
     add_library(OreganaDSPCxx17 OBJECT ${OREGANA_DSP_SOURCES} Tests/InstrumentTests.cpp Tests/ChurechTests.cpp)
     target_include_directories(OreganaDSPCxx17 PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/Source")
+    target_link_libraries(OreganaDSPCxx17 PRIVATE Protocodus::DSP)
     set_target_properties(OreganaDSPCxx17 PROPERTIES
         CXX_STANDARD 17
         CXX_STANDARD_REQUIRED ON
@@ -86,7 +90,7 @@ find_package(Threads REQUIRED)
 add_executable(GeneratePipeRegulation Tools/GeneratePipeRegulation.cpp)
 target_include_directories(GeneratePipeRegulation PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/Source"
                                                           "${CMAKE_CURRENT_SOURCE_DIR}/Tools")
-target_link_libraries(GeneratePipeRegulation PRIVATE Threads::Threads)
+target_link_libraries(GeneratePipeRegulation PRIVATE Protocodus::DSP Threads::Threads)
 target_compile_options(GeneratePipeRegulation PRIVATE ${OREGANA_WARNINGS})
 
 if(OREGANA_BUILD_TOOLS)
@@ -99,11 +103,13 @@ if(OREGANA_BUILD_TOOLS)
     # One pipe of any rank alone: its speech, pitch, level and spectrum.
     add_executable(ProbePipe Tools/ProbePipe.cpp)
     target_include_directories(ProbePipe PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/Source")
+    target_link_libraries(ProbePipe PRIVATE Protocodus::DSP)
     target_compile_options(ProbePipe PRIVATE ${OREGANA_WARNINGS})
 
     # The church's answer to a click, for Tools/room_measures.py.
     add_executable(NaveResponse Tools/NaveResponse.cpp)
     target_include_directories(NaveResponse PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/Source")
+    target_link_libraries(NaveResponse PRIVATE Protocodus::DSP)
     target_compile_options(NaveResponse PRIVATE ${OREGANA_WARNINGS})
 
     # The README demos from Docs/audio/midi (Tools/PresetDemoRenderer.h is
@@ -181,6 +187,7 @@ if(BUILD_TESTING)
             COMMAND ${OREGANA_CLANGXX} -std=c++17 -fsyntax-only -fno-builtin
                     -Wall -Wextra -Werror -Wglobal-constructors ${OREGANA_STL_MISMATCH}
                     -I${CMAKE_CURRENT_SOURCE_DIR}/Source/DSP
+                    -I${CMAKE_CURRENT_SOURCE_DIR}/External/ProtocodusDSP/Source
                     ${CMAKE_CURRENT_SOURCE_DIR}/Source/DSP/OreganaEngine.cpp)
         set_tests_properties(Oregana.NoLoadTimeGlobals PROPERTIES LABELS unit)
     endif()
@@ -206,6 +213,7 @@ if(BUILD_TESTING)
         endif()
         add_executable(OreganaDspFuzz Tests/DspFuzz.cpp ${OREGANA_DSP_SOURCES})
         target_include_directories(OreganaDspFuzz PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/Source")
+        target_link_libraries(OreganaDspFuzz PRIVATE Protocodus::DSP)
         target_compile_options(OreganaDspFuzz PRIVATE
             -fsanitize=fuzzer,address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer)
         target_link_options(OreganaDspFuzz PRIVATE -fsanitize=fuzzer,address,undefined)

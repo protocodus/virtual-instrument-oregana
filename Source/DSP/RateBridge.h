@@ -15,7 +15,6 @@
 #include "DspMath.h"
 
 #include <array>
-#include <cmath>
 #include <cstdint>
 #include <cstring>
 
@@ -82,30 +81,22 @@ public:
                     const float l = inputScale * in[0][done + i], r = inputScale * in[1][done + i];
                     float* x = &inbox[0][static_cast<std::size_t>(passed)];
                     float* y = &inbox[1][static_cast<std::size_t>(passed)];
-#if defined(OREGANA_FOUR)
-                    const Float4 l4 = Four(l), r4 = Four(r);
+                    const SimdFloat4 l4 = SimdFloat4::Splat(l), r4 = SimdFloat4::Splat(r);
                     if (mix == 0.0f) {
                         for (int k = 0; k < kTaps; k += 4) {
-                            const Float4 c = Load4(a + k);
-                            Store4(x + k, Load4(x + k) + c * l4);
-                            Store4(y + k, Load4(y + k) + c * r4);
+                            const SimdFloat4 c = SimdFloat4::Load(a + k);
+                            MulAdd(SimdFloat4::Load(x + k), c, l4).Store(x + k);
+                            MulAdd(SimdFloat4::Load(y + k), c, r4).Store(y + k);
                         }
                     } else {
-                        const Float4 mix4 = Four(mix);
+                        const SimdFloat4 mix4 = SimdFloat4::Splat(mix);
                         for (int k = 0; k < kTaps; k += 4) {
-                            const Float4 ak = Load4(a + k);
-                            const Float4 c = ak + mix4 * (Load4(b + k) - ak);
-                            Store4(x + k, Load4(x + k) + c * l4);
-                            Store4(y + k, Load4(y + k) + c * r4);
+                            const SimdFloat4 ak = SimdFloat4::Load(a + k);
+                            const SimdFloat4 c = MulAdd(ak, mix4, SimdFloat4::Load(b + k) - ak);
+                            MulAdd(SimdFloat4::Load(x + k), c, l4).Store(x + k);
+                            MulAdd(SimdFloat4::Load(y + k), c, r4).Store(y + k);
                         }
                     }
-#else
-                    for (int k = 0; k < kTaps; ++k) {
-                        const float c = a[k] + mix * (b[k] - a[k]);
-                        x[k] += c * l;
-                        y[k] += c * r;
-                    }
-#endif
                 });
             process(taken, fresher, fresh);
             for (auto& channel : inbox) {
@@ -113,55 +104,48 @@ public:
                 std::memset(channel.data() + channel.size() - fresh, 0, static_cast<std::size_t>(fresh) * sizeof(float));
             }
             Walk(count, [&](int i, int passed, const float* a, const float* b, float mix) {
-#if defined(OREGANA_FOUR)
                 if (outputs == 2) {
                     const float* z0 = &history[0][static_cast<std::size_t>(passed)];
                     const float* z1 = &history[1][static_cast<std::size_t>(passed)];
-                    Float4 s0a = Four(0.0f), s0b = Four(0.0f);
-                    Float4 s1a = Four(0.0f), s1b = Four(0.0f);
+                    SimdFloat4 s0a = SimdFloat4::Splat(0.0f), s0b = SimdFloat4::Splat(0.0f);
+                    SimdFloat4 s1a = SimdFloat4::Splat(0.0f), s1b = SimdFloat4::Splat(0.0f);
                     if (mix == 0.0f) {
                         for (int k = 0; k < kTaps; k += 8) {
-                            const Float4 c0 = Load4(a + k), c1 = Load4(a + k + 4);
-                            s0a += c0 * Load4(z0 + k);     s0b += c1 * Load4(z0 + k + 4);
-                            s1a += c0 * Load4(z1 + k);     s1b += c1 * Load4(z1 + k + 4);
+                            const SimdFloat4 c0 = SimdFloat4::Load(a + k), c1 = SimdFloat4::Load(a + k + 4);
+                            s0a = MulAdd(s0a, c0, SimdFloat4::Load(z0 + k));
+                            s0b = MulAdd(s0b, c1, SimdFloat4::Load(z0 + k + 4));
+                            s1a = MulAdd(s1a, c0, SimdFloat4::Load(z1 + k));
+                            s1b = MulAdd(s1b, c1, SimdFloat4::Load(z1 + k + 4));
                         }
                     } else {
-                        const Float4 mix4 = Four(mix);
+                        const SimdFloat4 mix4 = SimdFloat4::Splat(mix);
                         for (int k = 0; k < kTaps; k += 8) {
-                            const Float4 a0 = Load4(a + k), a1 = Load4(a + k + 4);
-                            const Float4 c0 = a0 + mix4 * (Load4(b + k) - a0);
-                            const Float4 c1 = a1 + mix4 * (Load4(b + k + 4) - a1);
-                            s0a += c0 * Load4(z0 + k);     s0b += c1 * Load4(z0 + k + 4);
-                            s1a += c0 * Load4(z1 + k);     s1b += c1 * Load4(z1 + k + 4);
+                            const SimdFloat4 a0 = SimdFloat4::Load(a + k), a1 = SimdFloat4::Load(a + k + 4);
+                            const SimdFloat4 c0 = MulAdd(a0, mix4, SimdFloat4::Load(b + k) - a0);
+                            const SimdFloat4 c1 = MulAdd(a1, mix4, SimdFloat4::Load(b + k + 4) - a1);
+                            s0a = MulAdd(s0a, c0, SimdFloat4::Load(z0 + k));
+                            s0b = MulAdd(s0b, c1, SimdFloat4::Load(z0 + k + 4));
+                            s1a = MulAdd(s1a, c0, SimdFloat4::Load(z1 + k));
+                            s1b = MulAdd(s1b, c1, SimdFloat4::Load(z1 + k + 4));
                         }
                     }
-                    const Float4 sum0 = s0a + s0b, sum1 = s1a + s1b;
-                    out[0][done + i] = (sum0[0] + sum0[1]) + (sum0[2] + sum0[3]);
-                    out[1][done + i] = (sum1[0] + sum1[1]) + (sum1[2] + sum1[3]);
+                    out[0][done + i] = Sum(s0a + s0b);
+                    out[1][done + i] = Sum(s1a + s1b);
                 } else {
                     for (int n = 0; n < outputs; ++n) {
                         const float* z = &history[static_cast<std::size_t>(n)][static_cast<std::size_t>(passed)];
-                        Float4 sa = Four(0.0f), sb = Four(0.0f);
-                        const Float4 mix4 = Four(mix);
+                        SimdFloat4 sa = SimdFloat4::Splat(0.0f), sb = SimdFloat4::Splat(0.0f);
+                        const SimdFloat4 mix4 = SimdFloat4::Splat(mix);
                         for (int k = 0; k < kTaps; k += 8) {
-                            const Float4 a0 = Load4(a + k), a1 = Load4(a + k + 4);
-                            const Float4 c0 = a0 + mix4 * (Load4(b + k) - a0);
-                            const Float4 c1 = a1 + mix4 * (Load4(b + k + 4) - a1);
-                            sa += c0 * Load4(z + k);
-                            sb += c1 * Load4(z + k + 4);
+                            const SimdFloat4 a0 = SimdFloat4::Load(a + k), a1 = SimdFloat4::Load(a + k + 4);
+                            const SimdFloat4 c0 = MulAdd(a0, mix4, SimdFloat4::Load(b + k) - a0);
+                            const SimdFloat4 c1 = MulAdd(a1, mix4, SimdFloat4::Load(b + k + 4) - a1);
+                            sa = MulAdd(sa, c0, SimdFloat4::Load(z + k));
+                            sb = MulAdd(sb, c1, SimdFloat4::Load(z + k + 4));
                         }
-                        const Float4 sum = sa + sb;
-                        out[n][done + i] = (sum[0] + sum[1]) + (sum[2] + sum[3]);
+                        out[n][done + i] = Sum(sa + sb);
                     }
                 }
-#else
-                for (int n = 0; n < outputs; ++n) {
-                    const float* z = &history[static_cast<std::size_t>(n)][static_cast<std::size_t>(passed)];
-                    float sum = 0.0f;
-                    for (int k = 0; k < kTaps; ++k) sum += (a[k] + mix * (b[k] - a[k])) * z[k];
-                    out[n][done + i] = sum;
-                }
-#endif
             });
             for (int n = 0; n < outputs; ++n) {
                 float* samples = history[static_cast<std::size_t>(n)].data();
@@ -222,9 +206,9 @@ private:
                 // Tap k's sample stands this far from the output's moment.
                 const double d = k - half + 1.0 - static_cast<double>(row) / kPhases;
                 const double edge = 1.0 - (d / half) * (d / half);
-                const double window = edge > 0.0 ? bessel(beta * std::sqrt(edge)) / bessel(beta) : 0.0;
+                const double window = edge > 0.0 ? bessel(beta * Sqrt(edge)) / bessel(beta) : 0.0;
                 const double turn = kTwoPi * corner * d;
-                taps[k] = window * (Abs(turn) < 1.0e-9 ? 1.0 : std::sin(turn) / turn);
+                taps[k] = window * (Abs(turn) < 1.0e-9 ? 1.0 : Sin(turn) / turn);
                 sum += taps[k];
             }
             for (int k = 0; k < kTaps; ++k) kernel[static_cast<std::size_t>(row * kTaps + k)] = static_cast<float>(taps[k] / sum);

@@ -28,7 +28,6 @@
 #include "RateBridge.h"
 
 #include <array>
-#include <cmath>
 #include <cstddef>
 
 namespace oregana {
@@ -80,16 +79,16 @@ public:
         hostGlide = static_cast<float>(1.0 / (kGlideSeconds * rate));
         churchGlide = static_cast<float>(1.0 / (kGlideSeconds * churchRate));
         delayFadeSpan = Max(1, static_cast<int>(0.05 * churchRate + 0.5));
-        duckAttack = static_cast<float>(1.0 - std::exp(-1.0 / (0.004 * rate)));
-        duckReleaseFast = static_cast<float>(1.0 - std::exp(-1.0 / (0.09 * rate)));
-        duckReleaseSlow = static_cast<float>(1.0 - std::exp(-1.0 / (0.42 * rate)));
-        duckSustainCoeff = static_cast<float>(1.0 - std::exp(-1.0 / (0.35 * rate)));
+        duckAttack = static_cast<float>(1.0 - Exp(-1.0 / (0.004 * rate)));
+        duckReleaseFast = static_cast<float>(1.0 - Exp(-1.0 / (0.09 * rate)));
+        duckReleaseSlow = static_cast<float>(1.0 - Exp(-1.0 / (0.42 * rate)));
+        duckSustainCoeff = static_cast<float>(1.0 - Exp(-1.0 / (0.35 * rate)));
         duckGlide = static_cast<float>(1.0 / (0.01 * rate));
-        meterDecay = static_cast<float>(std::exp(-1.0 / (0.28 * rate)));
-        dryShadowPole = static_cast<float>(std::exp(-kTwoPi * 2800.0 / rate));
-        limAttack = static_cast<float>(1.0 - std::exp(-1.0 / (0.00015 * rate)));
-        limRelease = static_cast<float>(1.0 - std::exp(-1.0 / (0.070 * rate)));
-        dcPole = static_cast<float>(std::exp(-kTwoPi * 10.0 / churchRate));
+        meterDecay = static_cast<float>(Exp(-1.0 / (0.28 * rate)));
+        dryShadowPole = static_cast<float>(Exp(-kTwoPi * 2800.0 / rate));
+        limAttack = static_cast<float>(1.0 - Exp(-1.0 / (0.00015 * rate)));
+        limRelease = static_cast<float>(1.0 - Exp(-1.0 / (0.070 * rate)));
+        dcPole = static_cast<float>(Exp(-kTwoPi * 10.0 / churchRate));
         roomSet = false;
         Clear();
     }
@@ -164,19 +163,19 @@ public:
         placeAsked[static_cast<std::size_t>(nearIdx + 1)] = static_cast<float>(fracFar);
 
         // Gain-compensated depth curve + pure unity dry at Mix = 0% (engaged smoothly by Mix = 15%).
-        const double out = std::pow(10.0, Clamp(c.outputDb, -24.0, 12.0) / 20.0);
+        const double out = DecibelsToGain(Clamp(c.outputDb, -24.0, 12.0));
         const double mix = Clamp(c.mix, 0.0, 1.0);
         const double wetBlend = Clamp(mix / 0.15, 0.0, 1.0);
         const double fromSound = 1.0 / (1.0 + 0.35 * d * wetBlend);
         const double wetDistBoost = 1.0 + 0.45 * d;
-        dryAsked = mix >= 1.0 ? 0.0f : static_cast<float>(out * fromSound * std::cos(0.5 * kPi * mix));
-        wetAsked = mix <= 0.0 ? 0.0f : static_cast<float>(out * wetDistBoost * std::sin(0.5 * kPi * mix));
+        dryAsked = mix >= 1.0 ? 0.0f : static_cast<float>(out * fromSound * Cos(0.5 * kPi * mix));
+        wetAsked = mix <= 0.0 ? 0.0f : static_cast<float>(out * wetDistBoost * Sin(0.5 * kPi * mix));
 
         // Mono-safe direct lateral seat cues (far-ear level attenuation up to -3.1 dB + head-shadow LPF).
         const double activeListenerY = nearListenerY - (nearListenerY - farListenerY) * d;
         const double aheadMean = Max(1.0, Abs(activeListenerY - srcY));
         const double topMean = sourceZ - 1.2;
-        const double seatFar = w * Abs(seatMeters) / std::sqrt(seatMeters * seatMeters + aheadMean * aheadMean + topMean * topMean);
+        const double seatFar = w * Abs(seatMeters) / Sqrt(seatMeters * seatMeters + aheadMean * aheadMean + topMean * topMean);
         const std::size_t farEar = seatMeters > 0.0 ? 1 : 0;
         drySeatGainAsked = { { 1.0f, 1.0f } };
         dryShadowAsked = { { 0.0f, 0.0f } };
@@ -329,7 +328,7 @@ public:
     float MeterOutRight() const { return LevelToMeter(meterEnv[1]); }
     float MeterDuckGr() const {
         const float minGain = Max(0.05f, 1.0f - meterDuckEnv);
-        const float grDb = -20.0f * std::log10(minGain);
+        const float grDb = -static_cast<float>(GainToDecibels(static_cast<double>(minGain)));
         return Clamp(grDb / kDuckDepthDb, 0.0f, 1.0f);
     }
 
@@ -349,7 +348,7 @@ private:
     struct Filter { float g = 0.0f, k = 1.41421356f, a1 = 1.0f, a2 = 0.0f, a3 = 0.0f; };
 
     static float Step(float gap, float most) { return Abs(gap) <= most ? gap : (gap > 0.0f ? most : -most); }
-    static float Settled(float x) { return Abs(x) < 1.1754944e-38f ? 0.0f : x; }
+    static float Settled(float x) { return FlushDenormal(x); }
     static float RationalLimit(float x, float knee, float ceiling) {
         const float a = Abs(x);
         if (a <= knee) return x;
@@ -361,7 +360,7 @@ private:
     static float SafetyCeiling(float x) { return RationalLimit(x, kHeadroomKnee, kHeadroomCeiling); }
     static float LevelToMeter(float amp) {
         if (amp <= 1.0e-4f) return 0.0f;
-        const float db = 20.0f * std::log10(amp);
+        const float db = static_cast<float>(GainToDecibels(static_cast<double>(amp)));
         return Clamp((db + 60.0f) / 60.0f, 0.0f, 1.0f);
     }
 
@@ -386,7 +385,7 @@ private:
     }
 
     void Design(Filter& f, float hz) const {
-        f.g = static_cast<float>(std::tan(kPi * Clamp(static_cast<double>(hz), 10.0, 0.45 * churchRate) / churchRate));
+        f.g = static_cast<float>(Tan(kPi * Clamp(static_cast<double>(hz), 10.0, 0.45 * churchRate) / churchRate));
         f.a1 = 1.0f / (1.0f + f.g * (f.g + f.k));
         f.a2 = f.g * f.a1;
         f.a3 = f.g * f.a2;
@@ -407,19 +406,19 @@ private:
             duckTarget = 1.0f;
             return;
         }
-        const float levelDb = 20.0f * std::log10(duckEnv + 1.0e-12f);
-        const float over = Clamp((levelDb - kDuckFloorDb) / kDuckRangeDb, 0.0f, 1.0f);
-        duckTarget = std::pow(10.0f, -duckAsked * over * kDuckDepthDb / 20.0f);
+        const double levelDb = GainToDecibels(static_cast<double>(duckEnv + 1.0e-12f));
+        const double over = Clamp((levelDb - kDuckFloorDb) / kDuckRangeDb, 0.0, 1.0);
+        duckTarget = static_cast<float>(DecibelsToGain(-static_cast<double>(duckAsked) * over * kDuckDepthDb));
     }
 
     void ChurchTurn() {
         if (lowCut != lowCutAsked) {
-            lowCut *= std::pow(lowCutAsked / lowCut, kCornerGlide);
+            lowCut *= static_cast<float>(Pow(static_cast<double>(lowCutAsked / lowCut), static_cast<double>(kCornerGlide)));
             if (Abs(lowCut - lowCutAsked) <= 1.0e-3f * lowCutAsked) lowCut = lowCutAsked;
             Design(lowCutFilter, lowCut);
         }
         if (highCut != highCutAsked) {
-            highCut *= std::pow(highCutAsked / highCut, kCornerGlide);
+            highCut *= static_cast<float>(Pow(static_cast<double>(highCutAsked / highCut), static_cast<double>(kCornerGlide)));
             if (Abs(highCut - highCutAsked) <= 1.0e-3f * highCutAsked) highCut = highCutAsked;
             Design(highCutFilter, highCut);
         }

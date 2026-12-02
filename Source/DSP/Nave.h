@@ -36,7 +36,6 @@
 #endif
 
 #include <array>
-#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <type_traits>
@@ -114,7 +113,7 @@ public:
     static constexpr float kArchLateDirectFeed = 0.88f, kArchLateEarlyFeed = 0.14f;
     static constexpr int kFadeSamples = 2400;
 
-    static double LineScale(double size) { return size <= 1.0 ? size : std::pow(size, kLineSizeExponent); }
+    static double LineScale(double size) { return size <= 1.0 ? size : Pow(size, kLineSizeExponent); }
     bool IsResting() const { return resting; }
 
     void SetSampleRate(double hz) {
@@ -164,9 +163,9 @@ public:
             const double lineScale = LineScale(size);
             const double bassHz = useArchScale ? kArchBassCorner : kBassCorner;
             const double baseAir4k = useArchScale ? kArchAirRt4k : kAirRt4k;
-            const double k = std::tan(kPi * bassHz / sr), fit = std::tan(kPi * kTrebleFit / sr);
+            const double k = Tan(kPi * bassHz / sr), fit = Tan(kPi * kTrebleFit / sr);
             const double surfFactor = Clamp(treble * 1.15, 0.05, 0.96);
-            const double tranFactor = std::sqrt(spec.tranDecayRatio);
+            const double tranFactor = Sqrt(spec.tranDecayRatio);
             const double rtNave = Max(0.2, rt60 / tranFactor);
             const double rtTran = Max(0.2, rt60 * tranFactor);
             // Preserve calibrated 1.3 s air HF ceiling at <= 0.25 treble while relaxing up to 8.0 s for bright halls.
@@ -184,14 +183,14 @@ public:
                 const double safeTopRt = Min(effTopRt, safe4kRt * 0.75);
 
                 const double lenSec = lineScale * kLineSamples[i] / kPipeRate;
-                const double cost = -3.0 * lenSec / lineRt, mid = std::pow(10.0, cost);
-                const double low = std::sqrt(std::pow(10.0, cost * (1.0 / bass - 1.0)));
+                const double cost = -3.0 * lenSec / lineRt, mid = Exp10(cost);
+                const double low = Sqrt(Exp10(cost * (1.0 / bass - 1.0)));
                 const double a0 = 1.0 + k / low;
-                const double top = std::pow(10.0, -3.0 * lenSec * (1.0 / safeTopRt - 1.0 / lineRt));
-                const double at = std::pow(10.0, -3.0 * lenSec * (1.0 / safe4kRt - 1.0 / lineRt));
+                const double top = Exp10(-3.0 * lenSec * (1.0 / safeTopRt - 1.0 / lineRt));
+                const double at = Exp10(-3.0 * lenSec * (1.0 / safe4kRt - 1.0 / lineRt));
                 const double num = Max(at * at - top * top, 1.0e-12);
                 const double den = Max(1.0 - at * at, 1.0e-12);
-                const double corner = fit * std::sqrt(num / den);
+                const double corner = fit * Sqrt(num / den);
                 const double designed[kLossTerms] = { mid * (1.0 + k * low) / a0, mid * (k * low - 1.0) / a0, (k / low - 1.0) / a0,
                                                       (top + corner) / (1.0 + corner), (corner - top) / (1.0 + corner),
                                                       (corner - 1.0) / (1.0 + corner) };
@@ -199,24 +198,23 @@ public:
 
                 const double share = static_cast<double>((i * 7u) % kLines) / (kLines - 1);
                 const double step = kTwoPi * (kSlowestDrift + share * (kFastestDrift - kSlowestDrift)) * speedScale * kTurn / sr;
-                turnCos[i] = std::cos(step);
-                turnSin[i] = std::sin(step);
+                SinCos(step, turnSin[i], turnCos[i]);
             }
 
             const double lateHz = useArchScale ? kLateArchCorner : kLateCorner;
-            earlyPole = static_cast<float>(std::exp(-kTwoPi * kEarlyCorner / sr));
-            earlyWarmPole = static_cast<float>(std::exp(-kTwoPi * kEarlyWarmCorner / sr));
-            latePole = static_cast<float>(std::exp(-kTwoPi * lateHz / sr));
-            sideBassPole = static_cast<float>(std::exp(-kTwoPi * kSideBassCorner / sr));
-            sideScatPole = static_cast<float>(std::exp(-kTwoPi * kEarlySideCorner / sr));
-            overShelfPole = static_cast<float>(std::exp(-kTwoPi * kOverShelfCorner / sr));
-            freezeTiltPole = static_cast<float>(std::exp(-kTwoPi * kFreezeTiltHz / sr));
-            const double tCoup = std::tan(kPi * kCoupCrossHz / sr);
+            earlyPole = static_cast<float>(Exp(-kTwoPi * kEarlyCorner / sr));
+            earlyWarmPole = static_cast<float>(Exp(-kTwoPi * kEarlyWarmCorner / sr));
+            latePole = static_cast<float>(Exp(-kTwoPi * lateHz / sr));
+            sideBassPole = static_cast<float>(Exp(-kTwoPi * kSideBassCorner / sr));
+            sideScatPole = static_cast<float>(Exp(-kTwoPi * kEarlySideCorner / sr));
+            overShelfPole = static_cast<float>(Exp(-kTwoPi * kOverShelfCorner / sr));
+            freezeTiltPole = static_cast<float>(Exp(-kTwoPi * kFreezeTiltHz / sr));
+            const double tCoup = Tan(kPi * kCoupCrossHz / sr);
             coupApCoeff = static_cast<float>((tCoup - 1.0) / (tCoup + 1.0));
             widthGlide = static_cast<float>(1.0 / (0.01 * sr));
             fadeStep = static_cast<float>(1.0 / (0.05 * sr));
             freezeStep = static_cast<float>(1.0 / (0.04 * sr));
-            freezeCaptureLimit = static_cast<int>((useArchScale ? 0.16 * std::sqrt(Max(1.0, lineScale)) : 0.16) * sr);
+            freezeCaptureLimit = static_cast<int>((useArchScale ? 0.16 * Sqrt(Max(1.0, lineScale)) : 0.16) * sr);
             quietLimit = static_cast<int>(kLongCap);
 
             earlySidePreDelayLag = Max(1, static_cast<int>(kEarlySidePreDelay * rateRatio + 0.5));
@@ -224,7 +222,7 @@ public:
                 earlyCommonLag[kStage] = Max(1, static_cast<int>(kEarlyCommonSamples[kStage] * rateRatio + 0.5));
             for (std::size_t kStage = 0; kStage < kEarlySideSamples.size(); ++kStage)
                 earlySideLag[kStage] = Max(1, static_cast<int>(kEarlySideSamples[kStage] * rateRatio + 0.5));
-            const double diffScale = useArchScale ? std::sqrt(lineScale) : 1.0;
+            const double diffScale = useArchScale ? Sqrt(lineScale) : 1.0;
             for (std::size_t kStage = 0; kStage < 4; ++kStage) {
                 diffuserLagL[kStage] = Clamp(static_cast<int>(kDiffuserSamplesL[kStage] * diffScale * rateRatio + 0.5), 1, kDiffuserSize - 1);
                 diffuserLagR[kStage] = Clamp(static_cast<int>(kDiffuserSamplesR[kStage] * diffScale * rateRatio + 0.5), 1, kDiffuserSize - 1);
@@ -243,11 +241,11 @@ public:
         }
 
         const double w = Clamp(width, 0.0, 1.0);
-        const double rho = std::pow(1.0 - w, 1.5);
-        const double m0 = std::sqrt(0.5 * (1.0 + rho));
-        const double s0 = std::sqrt(0.5 * (1.0 - rho));
+        const double rho = w < 1.0 ? Pow(1.0 - w, 1.5) : 0.0;
+        const double m0 = Sqrt(0.5 * (1.0 + rho));
+        const double s0 = Sqrt(0.5 * (1.0 - rho));
         const double lostSideShare = 1.0 - (1.0 - kSideBassMix) * (1.0 - kSideBassMix);
-        midBassBoostAsked = static_cast<float>(0.5 * (std::sqrt(1.0 + lostSideShare * (s0 * s0) / (m0 * m0)) - 1.0));
+        midBassBoostAsked = static_cast<float>(0.5 * (Sqrt(1.0 + lostSideShare * (s0 * s0) / (m0 * m0)) - 1.0));
         lateM0Asked = m0;
         lateS0Asked = s0;
         ApplyWidthForSize((!resting && freezeMix > 0.5f && shapes[activeShape].size > 0.0) ? shapes[activeShape].size : size);
@@ -255,17 +253,23 @@ public:
 
         // Orthogonal zero-comb early width: th = 0.82 * w keeps M and S flat with constant stereo power.
         const double th = 0.82 * w;
-        earlyMidShelfAsked = static_cast<float>(1.0 - std::cos(th));
+        double sTh = 0.0, cTh = 1.0;
+        SinCos(th, sTh, cTh);
+        earlyMidShelfAsked = static_cast<float>(1.0 - cTh);
         earlySideNatAsked = static_cast<float>(w);
-        earlySideScatAsked = static_cast<float>(std::sin(th));
+        earlySideScatAsked = static_cast<float>(sTh);
         earlyScatAsked = static_cast<float>(spec.scatterGain);
         if (useArchScale) {
             const double halfTh = 0.5 * Clamp(1.35 * spec.coupling, 0.0, 0.48 * kPi);
-            coupCosAsked = static_cast<float>(std::cos(halfTh));
-            coupSinAsked = static_cast<float>(std::sin(halfTh));
+            double sHalf = 0.0, cHalf = 1.0;
+            SinCos(halfTh, sHalf, cHalf);
+            coupCosAsked = static_cast<float>(cHalf);
+            coupSinAsked = static_cast<float>(sHalf);
         } else {
-            coupCosAsked = static_cast<float>(std::cos(spec.coupling));
-            coupSinAsked = static_cast<float>(std::sin(spec.coupling));
+            double sCoup = 0.0, cCoup = 1.0;
+            SinCos(spec.coupling, sCoup, cCoup);
+            coupCosAsked = static_cast<float>(cCoup);
+            coupSinAsked = static_cast<float>(sCoup);
         }
         driftPeak = static_cast<float>(modScale * kDriftSamples * rateRatio);
         headSpan = kHeadSamples * rateRatio;
@@ -330,8 +334,7 @@ public:
             coupApV[i] = 0.0f;
             freezeApC[i] = 1.0f;
             for (std::size_t term = 0; term < kLossTerms; ++term) loss[term][i] = wanted[term][i];
-            driftCos[i] = std::cos(2.399963229728653 * static_cast<double>(i));
-            driftSin[i] = std::sin(2.399963229728653 * static_cast<double>(i));
+            SinCos(2.399963229728653 * static_cast<double>(i), driftSin[i], driftCos[i]);
             offset[i] = static_cast<float>(driftPeak * driftSin[i]);
             offsetStep[i] = 0.0f;
         }
@@ -461,7 +464,7 @@ public:
                 const Float4 fa = Lanes(freezeApA, i), fc = Lanes(freezeApC, i), fz = Lanes(freezeApState, i);
                 const Float4 fy = fa * heard + fc * fz;
                 const Float4 fzNext = fc * heard - fa * fz;
-                Keep(freezeApState, i, Unless(Abs(fzNext) < Four(1.1754944e-38f), fzNext));
+                Keep(freezeApState, i, FlushDenormal(SimdFloat4 { fzNext }).v);
                 out[g] = shelved + freezeKeep * (fy - shelved);
             } else {
                 Keep(freezeApState, i, heard);
@@ -676,9 +679,8 @@ public:
         // Energy-preserving unitary Givens crossing aperture coupling between Nave and Transept boxes.
         Float4 fb[kLines / 4];
         for (std::size_t g = 0; g < kLines / 4; ++g)
-            fb[g] = FeedbackGain4(kFeedbackSigns, g << 2) * out[g];
+            fb[g] = (Float4)((UInt4)out[g] ^ SignMask4(kFeedbackSigns, g << 2));
 
-        const Float4 eps4 = Four(1.1754944e-38f);
         if (archMode) {
             // Exact paraunitary frequency-aware Givens: R(theta/2) * diag(1, A(z)) * R(theta/2).
             // Couples at theta at DC and rolls off smoothly to 0 cross-coupling at Nyquist with 0.0 dB energy error.
@@ -692,7 +694,7 @@ public:
                 const Float4 sv = Lanes(coupApV, i);
                 const Float4 v2 = ap4 * v1 + sv;
                 const Float4 svNext = v1 - ap4 * v2;
-                Keep(coupApV, i, Unless(Abs(svNext) < eps4, svNext));
+                Keep(coupApV, i, FlushDenormal(SimdFloat4 { svNext }).v);
                 fb[g]     = hc * u1 - hs * v2;
                 fb[g + 4] = hs * u1 + hc * v2;
             }
@@ -723,7 +725,7 @@ public:
 
         auto writeGroup = [&](auto& tierArr, std::size_t g, std::size_t laneOff, std::size_t wAt, const Float4& sp) NAVE_ALWAYS_INLINE {
             const Float4 mixed = fb[g] + (Float4)((UInt4)sp ^ SignMask4(kInputSigns, g << 2));
-            const Float4 in = Unless(Abs(mixed) < eps4, mixed);
+            const Float4 in = FlushDenormal(SimdFloat4 { mixed }).v;
             tierArr[laneOff + 0][wAt] = in[0];
             tierArr[laneOff + 1][wAt] = in[1];
             tierArr[laneOff + 2][wAt] = in[2];
@@ -763,7 +765,7 @@ public:
 
         std::array<float, kLines> fb;
         for (std::size_t i = 0; i < kLines; ++i)
-            fb[i] = (((kFeedbackSigns >> i) & 1u) ? -kMixGain16 : kMixGain16) * out[i];
+            fb[i] = ((kFeedbackSigns >> i) & 1u) ? -out[i] : out[i];
         if (archMode) {
             for (std::size_t i = 0; i < kBoxLines; ++i) {
                 const float u = fb[i], v = fb[i + kBoxLines];
@@ -879,7 +881,6 @@ public:
 
 private:
     static constexpr int kDirectSize = 128;
-    static constexpr float kMixGain16 = 0.25f;   // 1 / sqrt(16): orthogonal per-box Hadamard
     // Balanced double-bent sign masks: Nave (0x1BE4 / 0x03CF) and Transept (0xA3CA / 0x1BD8).
     static constexpr std::uint32_t kInputSigns    = 0xA3C596E1u;
     static constexpr std::uint32_t kFeedbackSigns = 0xA3CA1BE4u;
@@ -916,7 +917,7 @@ private:
     struct Place { double forward = 0.0, higher = 0.0, listenerY = -1.0; };
     enum : std::size_t { kB0, kB1, kA1, kT0, kT1, kTa, kLossTerms };
 
-    static float Settled(float x) { return Abs(x) < 1.1754944e-38f ? 0.0f : x; }
+    static float Settled(float x) { return FlushDenormal(x); }
     static constexpr int LineCap(std::size_t i) { return (i & 8u) ? kLongCap : kShortCap; }
 #if defined(OREGANA_FOUR)
     static constexpr UInt4 SignMask4(std::uint32_t bits, std::size_t base) {
@@ -925,14 +926,6 @@ private:
             ((bits >> (base + 1)) & 1u) ? 0x80000000u : 0u,
             ((bits >> (base + 2)) & 1u) ? 0x80000000u : 0u,
             ((bits >> (base + 3)) & 1u) ? 0x80000000u : 0u
-        };
-    }
-    static constexpr Float4 FeedbackGain4(std::uint32_t bits, std::size_t base) {
-        return Float4 {
-            ((bits >> (base + 0)) & 1u) ? -kMixGain16 : kMixGain16,
-            ((bits >> (base + 1)) & 1u) ? -kMixGain16 : kMixGain16,
-            ((bits >> (base + 2)) & 1u) ? -kMixGain16 : kMixGain16,
-            ((bits >> (base + 3)) & 1u) ? -kMixGain16 : kMixGain16
         };
     }
 #endif
@@ -946,7 +939,7 @@ private:
     }
 
     void ApplyWidthForSize(double s) {
-        const double sizeEnergyNorm = std::sqrt(LineScale(s) / s);
+        const double sizeEnergyNorm = Sqrt(LineScale(s) / s);
         lateMidAsked = static_cast<float>(sizeEnergyNorm * lateM0Asked);
         lateSideAsked = static_cast<float>(sizeEnergyNorm * lateS0Asked);
     }
@@ -1008,7 +1001,7 @@ private:
             const double listenerY = kFromWall + kToListener;
             const double srcY = Max(0.5, spec.fromWall + place.forward);
             const double ahead = Max(1.0, listenerY - srcY);
-            const double direct = std::sqrt(asked.seat * asked.seat + ahead * ahead + top * top);
+            const double direct = Sqrt(asked.seat * asked.seat + ahead * ahead + top * top);
 
             const struct Vert { double rise; int order; double factor; std::uint8_t overhead; } verts[5] = {
                 { srcZ - earZ,                       0, 1.0,                                 0 },
@@ -1020,7 +1013,7 @@ private:
 
             auto push = [&](double across, double along, double rise, double atten, std::uint8_t isOver) {
                 if (count >= kMostReflections) return;
-                const double path = std::sqrt(across * across + along * along + rise * rise);
+                const double path = Sqrt(across * across + along * along + rise * rise);
                 if (path <= direct + 0.05) return;
                 const double samples = (path - direct) * asked.size / kSoundSpeed * sr;
                 const double aside = asked.width * across / path, far = aside < 0.0 ? -aside : aside;
@@ -1041,7 +1034,9 @@ private:
                         if (order == 0 || order > kMostOrder) continue;
                         const double across = spec.naveWide * side - asked.seat;
                         const double along = ahead + 2.0 * srcY * behind;
-                        push(across, along, v.rise, std::pow(spec.wallFactor, walls) * v.factor, v.overhead);
+                        double wallAtten = 1.0;
+                        for (int w = 0; w < walls; ++w) wallAtten *= spec.wallFactor;
+                        push(across, along, v.rise, wallAtten * v.factor, v.overhead);
                     }
             for (int side : { -1, 1 }) {
                 const double across = spec.tranWide * side - asked.seat;
@@ -1057,12 +1052,14 @@ private:
             for (int sx : { -1, 1 }) {
                 for (int sy : { -1, 1 }) {
                     const double px = sx * pierX, py = crossY + sy * 0.5 * spec.tranLong;
-                    const double d1 = std::hypot(px, py - srcY);
-                    const double d2 = std::hypot(asked.seat - px, listenerY - py);
+                    const double dy1 = py - srcY;
+                    const double dx2 = asked.seat - px, dy2 = listenerY - py;
+                    const double d1 = Sqrt(px * px + dy1 * dy1);
+                    const double d2 = Sqrt(dx2 * dx2 + dy2 * dy2);
                     const double totalHoriz = d1 + d2;
                     const double bearingAcross = (px - asked.seat) * (totalHoriz / Max(d2, 0.5));
                     const double pierAtten = 0.35 * spec.wallFactor;
-                    push(bearingAcross, std::sqrt(Max(1.0, totalHoriz * totalHoriz - bearingAcross * bearingAcross)),
+                    push(bearingAcross, Sqrt(Max(1.0, totalHoriz * totalHoriz - bearingAcross * bearingAcross)),
                          srcZ - earZ, pierAtten, 0);
                 }
             }
@@ -1073,7 +1070,7 @@ private:
         const double listenerY = place.listenerY >= 0.0 ? place.listenerY : (0.45 * spec.naveLong);
         const double srcY = Clamp(spec.fromWall + place.forward, 0.5, spec.naveLong - 0.5);
         const double ahead = Max(1.0, Abs(listenerY - srcY));
-        const double direct = std::sqrt(asked.seat * asked.seat + ahead * ahead + top * top);
+        const double direct = Sqrt(asked.seat * asked.seat + ahead * ahead + top * top);
         const double crossY = spec.crossAt * spec.naveLong;
         const double crossMinY = crossY - 0.5 * spec.tranLong;
         const double crossMaxY = crossY + 0.5 * spec.tranLong;
@@ -1095,7 +1092,7 @@ private:
 
         auto pushArch = [&](double across, double along, double rise, double atten, std::uint8_t isOver, double warmth) {
             if (count >= kMostReflections) return;
-            const double path = std::sqrt(across * across + along * along + rise * rise);
+            const double path = Sqrt(across * across + along * along + rise * rise);
             if (path <= direct + 0.05) return;
             const double samples = (path - direct) / kSoundSpeed * sr;
             const double aside = asked.width * across / path, far = aside < 0.0 ? -aside : aside;
@@ -1106,7 +1103,7 @@ private:
             const double tMs = samples * 1000.0 / sr;
             if (tMs > 160.0) {
                 const double u = Clamp((tMs - 160.0) / 140.0, 0.0, 1.0);
-                lateTaper = 0.25 + 0.75 * 0.5 * (1.0 + std::cos(kPi * u));
+                lateTaper = 0.25 + 0.75 * 0.5 * (1.0 + Cos(kPi * u));
             }
             const double level = Min(0.95, (spec.refDist + kNearSoft) / (path + kNearSoft)) * atten * lateTaper;
             const auto strong = static_cast<float>(level);
@@ -1146,7 +1143,9 @@ private:
                     const int order = walls + v.order;
                     if (order == 0 || order > kMostOrder) continue;
                     const double warm = v.baseWarmth + 0.14 * walls;
-                    pushArch(across, along, v.rise, wallGate * std::pow(spec.wallFactor, walls) * v.factor, v.overhead, warm);
+                    double wallAtten = 1.0;
+                    for (int w = 0; w < walls; ++w) wallAtten *= spec.wallFactor;
+                    pushArch(across, along, v.rise, wallGate * wallAtten * v.factor, v.overhead, warm);
                 }
             }
         }
@@ -1186,12 +1185,14 @@ private:
             const double px = sx * 0.5 * spec.naveWide + (sx < 0 ? -0.20 : 0.25);
             for (int sy : { -1, 1 }) {
                 const double py = crossY + sy * 0.5 * spec.tranLong;
-                const double d1 = std::hypot(px, py - srcY);
-                const double d2 = std::hypot(asked.seat - px, listenerY - py);
+                const double dy1 = py - srcY;
+                const double dx2 = asked.seat - px, dy2 = listenerY - py;
+                const double d1 = Sqrt(px * px + dy1 * dy1);
+                const double d2 = Sqrt(dx2 * dx2 + dy2 * dy2);
                 const double totalHoriz = d1 + d2;
                 const double rawBearing = (px - asked.seat) * (totalHoriz / Max(d2, 0.5));
                 const double bearingAcross = Clamp(rawBearing, -0.99 * totalHoriz, 0.99 * totalHoriz);
-                const double pierAlong = std::sqrt(Max(1.0, totalHoriz * totalHoriz - bearingAcross * bearingAcross));
+                const double pierAlong = Sqrt(Max(1.0, totalHoriz * totalHoriz - bearingAcross * bearingAcross));
                 const double pierAtten = 0.55 * spec.wallFactor;
                 pushArch(bearingAcross, pierAlong, srcZ - earZ, pierAtten, 0, 0.22);
             }
@@ -1212,11 +1213,11 @@ private:
 
 #if defined(OREGANA_FOUR)
     static Float4 Lanes(const std::array<float, kLines>& from, std::size_t i) {
-        Float4 lanes;
-        __builtin_memcpy(&lanes, from.data() + i, sizeof lanes);
-        return lanes;
+        return SimdFloat4::Load(from.data() + i).v;
     }
-    static void Keep(std::array<float, kLines>& to, std::size_t i, Float4 lanes) { __builtin_memcpy(to.data() + i, &lanes, sizeof lanes); }
+    static void Keep(std::array<float, kLines>& to, std::size_t i, Float4 lanes) {
+        SimdFloat4 { lanes }.Store(to.data() + i);
+    }
 
     template <typename TagFilled, typename TagCubic>
     NAVE_FORCE_INLINE Float4 LinesGroup(std::size_t g, Float4 drifted, const std::array<float, kLines>& length, float freezeKeep) const {
@@ -1261,15 +1262,9 @@ private:
                 y1A[lane]  = buffer[from[lane] + 1];
                 y2A[lane]  = buffer[n2From[lane]];
             }
-            Float4 ym1, y0, y1, y2;
-            __builtin_memcpy(&ym1, ym1A, sizeof ym1);
-            __builtin_memcpy(&y0,  y0A,  sizeof y0);
-            __builtin_memcpy(&y1,  y1A,  sizeof y1);
-            __builtin_memcpy(&y2,  y2A,  sizeof y2);
-            const Float4 c1 = Four(0.5f) * (y1 - ym1);
-            const Float4 c2 = ym1 - Four(2.5f) * y0 + Four(2.0f) * y1 - Four(0.5f) * y2;
-            const Float4 c3 = Four(0.5f) * (y2 - ym1) + Four(1.5f) * (y0 - y1);
-            return y0 + between * (c1 + between * (c2 + between * c3));
+            return CatmullRom(SimdFloat4::Load(ym1A), SimdFloat4::Load(y0A),
+                              SimdFloat4::Load(y1A), SimdFloat4::Load(y2A),
+                              SimdFloat4 { between }).v;
         }
 
         float stored[8];
@@ -1290,9 +1285,8 @@ private:
                 }
             }
         }
-        Float4 older, newer;
-        __builtin_memcpy(&older, stored, sizeof older);
-        __builtin_memcpy(&newer, stored + 4, sizeof newer);
+        const Float4 older = SimdFloat4::Load(stored).v;
+        const Float4 newer = SimdFloat4::Load(stored + 4).v;
         return older + between * (newer - older);
     }
 #endif
@@ -1320,10 +1314,7 @@ private:
             const float y0  = buffer[first];
             const float y1  = buffer[first + 1];
             const float y2  = buffer[(at + 2) & mask];
-            const float c1 = 0.5f * (y1 - ym1);
-            const float c2 = ym1 - 2.5f * y0 + 2.0f * y1 - 0.5f * y2;
-            const float c3 = 0.5f * (y2 - ym1) + 1.5f * (y0 - y1);
-            return y0 + between * (c1 + between * (c2 + between * c3));
+            return CatmullRom(ym1, y0, y1, y2, between);
         }
         const float older = filled || static_cast<int>(first) < wAt ? buffer[first] : 0.0f;
         const float newer = filled || ((at + 1) & mask) < wAt ? buffer[first + 1] : 0.0f;
@@ -1492,48 +1483,14 @@ private:
     }
 
 #if defined(OREGANA_FOUR)
-    // Unscaled 16-point fast Walsh-Hadamard transform on a 4-Float4 block (`start .. start + 3`) in pure SIMD.
+    // Orthonormal 16-point fast Walsh-Hadamard transform via ProtocodusDSP::Math::Hadamard16.
     NAVE_FORCE_INLINE static void MixBox(Float4 (&fours)[kLines / 4], std::size_t start) {
-#if defined(__clang__)
-        const Float4 r0 = fours[start + 0], r1 = fours[start + 1], r2 = fours[start + 2], r3 = fours[start + 3];
-        const Float4 t0 = __builtin_shufflevector(r0, r1, 0, 4, 1, 5);
-        const Float4 t1 = __builtin_shufflevector(r2, r3, 0, 4, 1, 5);
-        const Float4 t2 = __builtin_shufflevector(r0, r1, 2, 6, 3, 7);
-        const Float4 t3 = __builtin_shufflevector(r2, r3, 2, 6, 3, 7);
-        const Float4 c0 = __builtin_shufflevector(t0, t1, 0, 1, 4, 5);
-        const Float4 c1 = __builtin_shufflevector(t0, t1, 2, 3, 6, 7);
-        const Float4 c2 = __builtin_shufflevector(t2, t3, 0, 1, 4, 5);
-        const Float4 c3 = __builtin_shufflevector(t2, t3, 2, 3, 6, 7);
-        const Float4 sum0 = c0 + c1, diff0 = c0 - c1;
-        const Float4 sum1 = c2 + c3, diff1 = c2 - c3;
-        const Float4 d0 = sum0 + sum1, d1 = diff0 + diff1, d2 = sum0 - sum1, d3 = diff0 - diff1;
-        const Float4 u0 = __builtin_shufflevector(d0, d1, 0, 4, 1, 5);
-        const Float4 u1 = __builtin_shufflevector(d2, d3, 0, 4, 1, 5);
-        const Float4 u2 = __builtin_shufflevector(d0, d1, 2, 6, 3, 7);
-        const Float4 u3 = __builtin_shufflevector(d2, d3, 2, 6, 3, 7);
-        const Float4 q0 = __builtin_shufflevector(u0, u1, 0, 1, 4, 5);
-        const Float4 q1 = __builtin_shufflevector(u0, u1, 2, 3, 6, 7);
-        const Float4 q2 = __builtin_shufflevector(u2, u3, 0, 1, 4, 5);
-        const Float4 q3 = __builtin_shufflevector(u2, u3, 2, 3, 6, 7);
-        const Float4 a0 = q0 + q1, a1 = q0 - q1, a2 = q2 + q3, a3 = q2 - q3;
-        fours[start + 0] = a0 + a2;
-        fours[start + 1] = a1 + a3;
-        fours[start + 2] = a0 - a2;
-        fours[start + 3] = a1 - a3;
-#else
-        for (std::size_t n = start; n < start + 4; ++n) {
-            const Float4 p = fours[n];
-            const float sum0 = p[0] + p[1], diff0 = p[0] - p[1], sum1 = p[2] + p[3], diff1 = p[2] - p[3];
-            fours[n] = Float4 { sum0 + sum1, diff0 + diff1, sum0 - sum1, diff0 - diff1 };
-        }
-        for (std::size_t span = 1; span < 4; span *= 2)
-            for (std::size_t first = start; first < start + 4; first += 2 * span)
-                for (std::size_t n = first; n < first + span; ++n) {
-                    const Float4 a = fours[n], b = fours[n + span];
-                    fours[n] = a + b;
-                    fours[n + span] = a - b;
-                }
-#endif
+        SimdFloat4 r0 { fours[start + 0] }, r1 { fours[start + 1] }, r2 { fours[start + 2] }, r3 { fours[start + 3] };
+        Hadamard16(r0, r1, r2, r3);
+        fours[start + 0] = r0.v;
+        fours[start + 1] = r1.v;
+        fours[start + 2] = r2.v;
+        fours[start + 3] = r3.v;
     }
 #else
     static void Add(float* sum, float gain, const float* from) {
@@ -1541,13 +1498,15 @@ private:
     }
 
     static void MixBox(std::array<float, kLines>& v, std::size_t start) {
-        for (std::size_t span = 1; span < kBoxLines; span *= 2)
-            for (std::size_t first = start; first < start + kBoxLines; first += 2 * span)
-                for (std::size_t i = first; i < first + span; ++i) {
-                    const float a = v[i], b = v[i + span];
-                    v[i] = a + b;
-                    v[i + span] = a - b;
-                }
+        SimdFloat4 r0 = SimdFloat4::Load(&v[start + 0]);
+        SimdFloat4 r1 = SimdFloat4::Load(&v[start + 4]);
+        SimdFloat4 r2 = SimdFloat4::Load(&v[start + 8]);
+        SimdFloat4 r3 = SimdFloat4::Load(&v[start + 12]);
+        Hadamard16(r0, r1, r2, r3);
+        r0.Store(&v[start + 0]);
+        r1.Store(&v[start + 4]);
+        r2.Store(&v[start + 8]);
+        r3.Store(&v[start + 12]);
     }
 #endif
 

@@ -1,44 +1,58 @@
 #pragma once
 
 // The Rack Extension toolchain compiles with -fno-builtin, which turns the
-// libc++ spellings of these into out-of-line calls (its sqrt is a bit-serial
-// software routine there). The builtins are the same IEEE operations in line.
-// Only these run per sample; the pipes' designs use <cmath> freely.
+// libc++ spellings of math functions into out-of-line calls (its sqrt is a
+// bit-serial software routine there). Reuses ProtocodusDSP::Math builtins,
+// FastMath, and Simd lanes so no libm call ever reaches the audio path.
 
-#include <cmath>
+#include "ProtocodusDSP/Math/Builtins.h"
+#include "ProtocodusDSP/Math/FastMath.h"
+#include "ProtocodusDSP/Math/Simd.h"
+
 #include <cstdint>
 
 namespace oregana {
 
-#if defined(__clang__) && defined(__has_builtin)
-#if __has_builtin(__builtin_elementwise_sqrt)
-#define OREGANA_ELEMENTWISE_SQRT 1
-#endif
-#endif
+namespace dsp_math = protocodus::dsp::math;
 
-#if defined(__GNUC__) || defined(__clang__)
-#if defined(OREGANA_ELEMENTWISE_SQRT)
-inline float Sqrt(float x) { return __builtin_elementwise_sqrt(x); }
-inline double Sqrt(double x) { return __builtin_elementwise_sqrt(x); }
-#else
-inline float Sqrt(float x) { return __builtin_sqrtf(x); }
-inline double Sqrt(double x) { return __builtin_sqrt(x); }
-#endif
-inline float Abs(float x) { return __builtin_fabsf(x); }
-inline double Abs(double x) { return __builtin_fabs(x); }
-#else
-inline float Sqrt(float x) { return std::sqrt(x); }
-inline double Sqrt(double x) { return std::sqrt(x); }
-inline float Abs(float x) { return std::fabs(x); }
-inline double Abs(double x) { return std::fabs(x); }
-#endif
+using SimdFloat4 = dsp_math::Float4;
+using SimdDouble2 = dsp_math::Double2;
 
-template <typename T> inline T Min(T a, T b) { return a < b ? a : b; }
-template <typename T> inline T Max(T a, T b) { return a > b ? a : b; }
-template <typename T> inline T Clamp(T x, T low, T high) { return x < low ? low : (x > high ? high : x); }
+using dsp_math::Abs;
+using dsp_math::CatmullRom;
+using dsp_math::Clamp;
+using dsp_math::Copysign;
+using dsp_math::Cos;
+using dsp_math::DecibelsToGain;
+using dsp_math::Exp;
+using dsp_math::Exp2;
+using dsp_math::FlushDenormal;
+using dsp_math::GainToDecibels;
+using dsp_math::Hadamard16;
+using dsp_math::Hadamard16Unscaled;
+using dsp_math::Hadamard4;
+using dsp_math::IsFinite;
+using dsp_math::Log;
+using dsp_math::Log1p;
+using dsp_math::Log2;
+using dsp_math::Max;
+using dsp_math::Min;
+using dsp_math::MulAdd;
+using dsp_math::MulSub;
+using dsp_math::Pow;
+using dsp_math::Sin;
+using dsp_math::SinCos;
+using dsp_math::Sqrt;
+using dsp_math::Sum;
+using dsp_math::Tan;
+using dsp_math::Transpose4x4;
 
-constexpr double kPi = 3.141592653589793;
-constexpr double kTwoPi = 6.283185307179586;
+using dsp_math::kHalfPi;
+using dsp_math::kPi;
+using dsp_math::kTwoPi;
+
+inline double Log10(double x) noexcept { return dsp_math::Log2(x) * 0.30102999566398119521; }
+inline double Exp10(double x) noexcept { return dsp_math::Exp2(x * 3.32192809488736234787); }
 
 // Every pipe runs at this rate whatever the host's: a pipe's tuning and
 // regulation (PipeRegulation.h) are measured from the model at this rate, as a
@@ -52,7 +66,7 @@ constexpr double kSoundSpeed = 343.0;   // m/s at 20 C
 // with aligned loads the heap does not promise. Each lane does a pipe's own
 // arithmetic in its own order, so four pipes together give the bits of four
 // pipes apart.
-#if defined(__GNUC__) || defined(__clang__)
+#if (defined(__GNUC__) || defined(__clang__)) && !defined(PROTOCODUSDSP_SCALAR_LANES)
 #define OREGANA_FOUR 1
 typedef float Float4 __attribute__((vector_size(16)));
 typedef std::int32_t Int4 __attribute__((vector_size(16)));
@@ -67,7 +81,7 @@ inline Float4 Where(Int4 held, Float4 a) { return (Float4)(held & (Int4)a); }
 inline Float4 Unless(Int4 held, Float4 a) { return (Float4)(~held & (Int4)a); }
 inline Float4 Abs(Float4 x) { return (Float4)((Int4)x & Int4 { 0x7fffffff, 0x7fffffff, 0x7fffffff, 0x7fffffff }); }
 inline Float4 Sqrt(Float4 x) {
-#if defined(OREGANA_ELEMENTWISE_SQRT)
+#if defined(PROTOCODUSDSP_ELEMENTWISE_SQRT)
     return __builtin_elementwise_sqrt(x);
 #else
     return Float4 { Sqrt(x[0]), Sqrt(x[1]), Sqrt(x[2]), Sqrt(x[3]) };
