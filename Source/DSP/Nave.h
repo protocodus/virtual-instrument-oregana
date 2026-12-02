@@ -146,7 +146,7 @@ public:
             naveFeedAsked = 1.08f;
             tranFeedAsked = 0.90f;
         }
-        glidesLeft = static_cast<int>(0.015 * sampleRate) + 16;
+        glidesLeft = static_cast<int>(0.14 * sampleRate) + 16;
     }
 
     void Set(double rt60, double bass, double treble, double size, double width, double seat = 0.0) {
@@ -272,7 +272,7 @@ public:
 
         const double maxSeat = useArchScale ? Max(2.5, 0.5 * spec.naveWide - 1.5) : kSeatMost;
         asked = { size, w, Clamp(seat, -maxSeat, maxSeat), architecture, useArchScale, rateRatio, placesRev };
-        glidesLeft = static_cast<int>(0.015 * sr) + 16;
+        glidesLeft = static_cast<int>(0.14 * sr) + 16;
 
         if (resting) {
             loss = wanted;
@@ -408,7 +408,7 @@ public:
                 activeShape = 1u - activeShape;
                 Build(shapes[activeShape], asked);
                 ApplyWidthForSize(shapes[activeShape].size);
-                glidesLeft = static_cast<int>(0.015 * sampleRate) + 16;
+                glidesLeft = static_cast<int>(0.14 * sampleRate) + 16;
                 fade = 0.0f;
             }
             Reflect(shapes[activeShape], reflected[0], reflectedWarm[0], overhead[0]);
@@ -543,22 +543,39 @@ public:
         }
 
         if (glidesLeft > 0) {
-            --glidesLeft;
-            elevation += widthGlide * (elevationAsked - elevation);
-            earlyScat += widthGlide * (earlyScatAsked - earlyScat);
-            earlyMidShelf += widthGlide * (earlyMidShelfAsked - earlyMidShelf);
-            earlySideNat += widthGlide * (earlySideNatAsked - earlySideNat);
-            earlySideScat += widthGlide * (earlySideScatAsked - earlySideScat);
-            earlyScale += widthGlide * (earlyScaleAsked - earlyScale);
-            lateScale += widthGlide * (lateScaleAsked - lateScale);
-            lateInWidth += widthGlide * (lateInWidthAsked - lateInWidth);
-            coupCos += widthGlide * (coupCosAsked - coupCos);
-            coupSin += widthGlide * (coupSinAsked - coupSin);
-            naveFeed += widthGlide * (naveFeedAsked - naveFeed);
-            tranFeed += widthGlide * (tranFeedAsked - tranFeed);
-            lateMid += widthGlide * (lateMidAsked - lateMid);
-            lateSide += widthGlide * (lateSideAsked - lateSide);
-            midBassBoost += widthGlide * (midBassBoostAsked - midBassBoost);
+            if (--glidesLeft == 0) {
+                elevation = elevationAsked;
+                earlyScat = earlyScatAsked;
+                earlyMidShelf = earlyMidShelfAsked;
+                earlySideNat = earlySideNatAsked;
+                earlySideScat = earlySideScatAsked;
+                earlyScale = earlyScaleAsked;
+                lateScale = lateScaleAsked;
+                lateInWidth = lateInWidthAsked;
+                coupCos = coupCosAsked;
+                coupSin = coupSinAsked;
+                naveFeed = naveFeedAsked;
+                tranFeed = tranFeedAsked;
+                lateMid = lateMidAsked;
+                lateSide = lateSideAsked;
+                midBassBoost = midBassBoostAsked;
+            } else {
+                elevation += widthGlide * (elevationAsked - elevation);
+                earlyScat += widthGlide * (earlyScatAsked - earlyScat);
+                earlyMidShelf += widthGlide * (earlyMidShelfAsked - earlyMidShelf);
+                earlySideNat += widthGlide * (earlySideNatAsked - earlySideNat);
+                earlySideScat += widthGlide * (earlySideScatAsked - earlySideScat);
+                earlyScale += widthGlide * (earlyScaleAsked - earlyScale);
+                lateScale += widthGlide * (lateScaleAsked - lateScale);
+                lateInWidth += widthGlide * (lateInWidthAsked - lateInWidth);
+                coupCos += widthGlide * (coupCosAsked - coupCos);
+                coupSin += widthGlide * (coupSinAsked - coupSin);
+                naveFeed += widthGlide * (naveFeedAsked - naveFeed);
+                tranFeed += widthGlide * (tranFeedAsked - tranFeed);
+                lateMid += widthGlide * (lateMidAsked - lateMid);
+                lateSide += widthGlide * (lateSideAsked - lateSide);
+                midBassBoost += widthGlide * (midBassBoostAsked - midBassBoost);
+            }
         }
 
         // Apply gentle overhead high-frequency presence and warm pew/air filtering.

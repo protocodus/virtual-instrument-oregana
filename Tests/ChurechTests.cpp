@@ -826,6 +826,18 @@ void GoldenRatioCruciformAndEastChoir() {
     const double backEarlyToLateDb = Db(tb.Rms(0.002, 0.070) / (tb.Rms(0.10, 0.50) + 1.0e-30));
     Expect(frontEarlyToLateDb - backEarlyToLateDb > 4.0, "ChoirToPewDistance",
            "back pews shift early/late balance toward late field vs front pews, dB", frontEarlyToLateDb - backEarlyToLateDb);
+
+    // Live Width 0.8 -> 0.0 during active audio must converge completely to L == R (< 1e-5) within 0.2 s.
+    Churech::Controls wideC = Wet(), monoC = Wet();
+    wideC.width = 0.8;
+    monoC.width = 0.0;
+    const Take liveMono = Play(wideC, Burst, 0.6, 48000, 64, &monoC, 0.15);
+    double maxStereoResidual = 0.0;
+    for (std::size_t i = liveMono.At(0.35); i < liveMono.At(0.6); ++i)
+        maxStereoResidual = Max(maxStereoResidual, static_cast<double>(Abs(liveMono.left[i] - liveMono.right[i])));
+    Expect(maxStereoResidual < 1.0e-5, "LiveWidthMonoSettle",
+           "live Width 0.8 -> 0.0 settles bit-exact to L == R within 0.2 s", maxStereoResidual);
+
     std::printf("INFO sizeof(Churech)=%zu bytes (%.3f MiB)\n", sizeof(Churech), static_cast<double>(sizeof(Churech)) / 1048576.0);
 }
 
