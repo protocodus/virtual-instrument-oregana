@@ -5,10 +5,12 @@
 // Shares its acoustic room engine with the Oregana pipe organ (Nave.h):
 //   Type       four golden-ratio cruciform churches (Chapel, Church, Basilica,
 //              Cathedral), each with authentic nave + transept/crossing volume.
-//   Loft       vertical origin from 1.6 m floor up to the west organ loft
+//   Loft       vertical origin from 1.6 m floor up to the east organ loft
 //              under the vault ("from the top" canopy presence).
-//   Distance   gain-compensated depth positioning along the nave (keeps insert
-//              loudness balanced while shifting early/late ratio clearly).
+//   Distance   gain-compensated depth positioning moving the seated listener
+//              from the front nave pews (just west of the crossing) back toward
+//              the west end wall, keeping insert loudness balanced while
+//              shifting early/late ratio clearly.
 //   Seat       listener lateral seat across the nave, shaping the direct
 //              sound (mono-safe ILD and head-shadow) and all early reflections
 //              symmetrically.
@@ -84,10 +86,10 @@ public:
         duckSustainCoeff = static_cast<float>(1.0 - std::exp(-1.0 / (0.35 * rate)));
         duckGlide = static_cast<float>(1.0 / (0.01 * rate));
         meterDecay = static_cast<float>(std::exp(-1.0 / (0.28 * rate)));
-        dryShadowPole = static_cast<float>(std::exp(-kTwoPi * 5500.0 / rate));
+        dryShadowPole = static_cast<float>(std::exp(-kTwoPi * 2800.0 / rate));
         limAttack = static_cast<float>(1.0 - std::exp(-1.0 / (0.00015 * rate)));
         limRelease = static_cast<float>(1.0 - std::exp(-1.0 / (0.070 * rate)));
-        dcPole = static_cast<float>(std::exp(-kTwoPi * 5.0 / churchRate));
+        dcPole = static_cast<float>(std::exp(-kTwoPi * 10.0 / churchRate));
         roomSet = false;
         Clear();
     }
@@ -98,9 +100,10 @@ public:
         const Nave::BuildingSpec& spec = Nave::kArchitecturesSpec[static_cast<std::size_t>(clampedType)];
         if (!roomSet || clampedType != lastType) nave.SetArchitecture(clampedType);
 
-        const double listenerY = 0.78 * spec.naveLong;
-        const double nearY = Max(spec.fromWall + 2.0, listenerY - 3.8);
-        const double farY = spec.fromWall + 1.5;
+        // East Chancel choir / organ loft -> Seated listener sweeping Nave pews.
+        const double srcY = 0.78 * spec.naveLong;
+        const double nearListenerY = Max(spec.fromWall + 2.5, spec.crossAt * spec.naveLong - 0.5 * spec.tranLong - 1.5);
+        const double farListenerY = spec.fromWall + 2.0;
         const double loft = Clamp(c.loft, 0.0, 1.0);
         const double sourceZ = 1.6 + loft * (spec.loftHeight - 1.6);
         const double higherP = sourceZ - spec.loftHeight;
@@ -108,8 +111,8 @@ public:
         if (needStand) {
             for (int p = 0; p < kPlaces; ++p) {
                 const double frac = static_cast<double>(p) / (kPlaces - 1);
-                const double yP = nearY - (nearY - farY) * frac;
-                nave.Stand(p, yP - spec.fromWall, higherP);
+                const double yListener = nearListenerY - (nearListenerY - farListenerY) * frac;
+                nave.StandPair(p, srcY, yListener, higherP);
             }
             lastStandLoft = loft;
         }
@@ -124,7 +127,7 @@ public:
         const bool needChar = !roomSet || mod != lastMod || earlyKnob != lastEarlyKnob || d != lastDist
                               || loft != lastLoft || freezeActive != lastFreeze;
         if (needChar) {
-            nave.SetCharacter(mod, earlyKnob * earlyDistScale, lateDistScale, loft, freezeActive);
+            nave.SetCharacter(mod, earlyKnob * earlyDistScale, lateDistScale, loft, freezeActive, d);
         }
 
         const double decay = Clamp(c.decay, 0.5, 2.0);
@@ -169,9 +172,9 @@ public:
         dryAsked = mix >= 1.0 ? 0.0f : static_cast<float>(out * fromSound * std::cos(0.5 * kPi * mix));
         wetAsked = mix <= 0.0 ? 0.0f : static_cast<float>(out * wetDistBoost * std::sin(0.5 * kPi * mix));
 
-        // Mono-safe direct lateral seat cues (far-ear level attenuation up to -3.1 dB + gentle head-shadow LPF).
-        const double activeY = nearY - (nearY - farY) * d;
-        const double aheadMean = Max(1.0, listenerY - activeY);
+        // Mono-safe direct lateral seat cues (far-ear level attenuation up to -3.1 dB + head-shadow LPF).
+        const double activeListenerY = nearListenerY - (nearListenerY - farListenerY) * d;
+        const double aheadMean = Max(1.0, Abs(activeListenerY - srcY));
         const double topMean = sourceZ - 1.2;
         const double seatFar = w * Abs(seatMeters) / std::sqrt(seatMeters * seatMeters + aheadMean * aheadMean + topMean * topMean);
         const std::size_t farEar = seatMeters > 0.0 ? 1 : 0;
@@ -188,6 +191,8 @@ public:
         lowCutMixAsked = lowCutAsked <= 20.1f ? 0.0f : 1.0f;
         highCutMixAsked = highCutAsked >= 19950.0f ? 0.0f : 1.0f;
         duckAsked = static_cast<float>(Clamp(c.duck, 0.0, 1.0));
+        hostGlidesLeft = static_cast<int>(kGlideSeconds * rate) + 4;
+        churchGlidesLeft = static_cast<int>(kGlideSeconds * churchRate) + 4;
         if (resting) Settle();
     }
 
@@ -213,6 +218,26 @@ public:
                  const float* scLeft = nullptr, const float* scRight = nullptr) {
         while (frames > 0) {
             const int n = Min(frames, kBlock);
+            if (resting && hostGlidesLeft == 0 && duckAsked == 0.0f && duckGain == 1.0f
+                && duckEnv == 0.0f && duckSustain == 0.0f && limEnv == 0.0f
+                && meterEnv[0] == 0.0f && meterEnv[1] == 0.0f && meterDuckEnv == 0.0f) {
+                bool allZero = true;
+                for (int i = 0; i < n; ++i) {
+                    if (inLeft[i] != 0.0f || inRight[i] != 0.0f) { allZero = false; break; }
+                }
+                if (allZero) {
+                    for (int i = 0; i < n; ++i) outLeft[i] = outRight[i] = 0.0f;
+                    inLeft += n;
+                    inRight += n;
+                    outLeft += n;
+                    outRight += n;
+                    if (scLeft != nullptr) scLeft += n;
+                    if (scRight != nullptr) scRight += n;
+                    frames -= n;
+                    continue;
+                }
+            }
+
             if (nativeRate) {
                 Church(inLeft, inRight, wetBuffer[0].data(), wetBuffer[1].data(), n);
             } else {
@@ -222,36 +247,49 @@ public:
                               [this](const float* const* from, float* const* to, int m) { Church(from[0], from[1], to[0], to[1], m); });
             }
 
+            const bool duckActive = duckAsked > 0.0f || duckGain < 1.0f || duckEnv > 0.0f || duckSustain > 0.0f;
+            const bool glidesActive = hostGlidesLeft > 0;
+            if (glidesActive) hostGlidesLeft = Max(0, hostGlidesLeft - n);
+            const bool seatActive = glidesActive || drySeatGain[0] != 1.0f || drySeatGain[1] != 1.0f
+                                    || dryShadow[0] != 0.0f || dryShadow[1] != 0.0f;
+
             for (int i = 0; i < n; ++i) {
-                if (untilHostTurn == 0) {
-                    HostTurn();
-                    untilHostTurn = kTurn;
+                if (duckActive) {
+                    if (untilHostTurn == 0) {
+                        HostTurn();
+                        untilHostTurn = kTurn;
+                    }
+                    --untilHostTurn;
+                    const float dl = scLeft != nullptr ? scLeft[i] : inLeft[i];
+                    const float dr = scRight != nullptr ? scRight[i] : inRight[i];
+                    const float scMag = 0.5f * (Abs(dl) + Abs(dr)) + 0.5f * Max(Abs(dl), Abs(dr));
+                    duckSustain = Settled(duckSustain + duckSustainCoeff * (scMag - duckSustain));
+                    const float holdRatio = Clamp(duckSustain / (duckEnv + 1.0e-5f), 0.0f, 1.0f);
+                    const float rel = duckReleaseFast + holdRatio * (duckReleaseSlow - duckReleaseFast);
+                    duckEnv = Settled(duckEnv + (scMag > duckEnv ? duckAttack : rel) * (scMag - duckEnv));
+                    duckGain += Step(duckTarget - duckGain, duckGlide);
                 }
-                --untilHostTurn;
+
+                if (glidesActive) {
+                    dry += Step(dryAsked - dry, hostGlide);
+                    wetGain += Step(wetAsked - wetGain, hostGlide);
+                    drySeatGain[0] += Step(drySeatGainAsked[0] - drySeatGain[0], hostGlide);
+                    drySeatGain[1] += Step(drySeatGainAsked[1] - drySeatGain[1], hostGlide);
+                    dryShadow[0] += Step(dryShadowAsked[0] - dryShadow[0], hostGlide);
+                    dryShadow[1] += Step(dryShadowAsked[1] - dryShadow[1], hostGlide);
+                }
 
                 const float l = inLeft[i], r = inRight[i];
-                const float dl = scLeft != nullptr ? scLeft[i] : l;
-                const float dr = scRight != nullptr ? scRight[i] : r;
-                const float scMag = 0.5f * (Abs(dl) + Abs(dr)) + 0.5f * Max(Abs(dl), Abs(dr));
-                duckSustain = Settled(duckSustain + duckSustainCoeff * (scMag - duckSustain));
-                const float holdRatio = Clamp(duckSustain / (duckEnv + 1.0e-5f), 0.0f, 1.0f);
-                const float rel = duckReleaseFast + holdRatio * (duckReleaseSlow - duckReleaseFast);
-                duckEnv = Settled(duckEnv + (scMag > duckEnv ? duckAttack : rel) * (scMag - duckEnv));
-                duckGain += Step(duckTarget - duckGain, duckGlide);
-
-                dry += Step(dryAsked - dry, hostGlide);
-                wetGain += Step(wetAsked - wetGain, hostGlide);
-                drySeatGain[0] += Step(drySeatGainAsked[0] - drySeatGain[0], hostGlide);
-                drySeatGain[1] += Step(drySeatGainAsked[1] - drySeatGain[1], hostGlide);
-                dryShadow[0] += Step(dryShadowAsked[0] - dryShadow[0], hostGlide);
-                dryShadow[1] += Step(dryShadowAsked[1] - dryShadow[1], hostGlide);
-
-                const float dryLowL = dryShadowState[0] = Settled(l + dryShadowPole * (dryShadowState[0] - l));
-                const float dryLowR = dryShadowState[1] = Settled(r + dryShadowPole * (dryShadowState[1] - r));
                 float seatedL = l, seatedR = r;
-                if (drySeatGain[0] != 1.0f || drySeatGain[1] != 1.0f || dryShadow[0] != 0.0f || dryShadow[1] != 0.0f) {
-                    seatedL = (l + dryShadow[0] * (dryLowL - l)) * drySeatGain[0];
-                    seatedR = (r + dryShadow[1] * (dryLowR - r)) * drySeatGain[1];
+                if (seatActive) {
+                    const float dryLowL = dryShadowState[0] = Settled(l + dryShadowPole * (dryShadowState[0] - l));
+                    const float dryLowR = dryShadowState[1] = Settled(r + dryShadowPole * (dryShadowState[1] - r));
+                    if (drySeatGain[0] != 1.0f || drySeatGain[1] != 1.0f || dryShadow[0] != 0.0f || dryShadow[1] != 0.0f) {
+                        seatedL = (l + dryShadow[0] * (dryLowL - l)) * drySeatGain[0];
+                        seatedR = (r + dryShadow[1] * (dryLowR - r)) * drySeatGain[1];
+                    }
+                } else {
+                    dryShadowState[0] = dryShadowState[1] = 0.0f;
                 }
 
                 const float wd = wetGain * duckGain;
@@ -308,7 +346,7 @@ private:
     static constexpr float kHeadroomKnee = 0.995f, kHeadroomCeiling = 0.999f;        // single-sample wet impulse safety guard
 
     struct Pass { float low = 0.0f, band = 0.0f; };
-    struct Filter { float g = 0.0f, k = 1.41421356f; };
+    struct Filter { float g = 0.0f, k = 1.41421356f, a1 = 1.0f, a2 = 0.0f, a3 = 0.0f; };
 
     static float Step(float gap, float most) { return Abs(gap) <= most ? gap : (gap > 0.0f ? most : -most); }
     static float Settled(float x) { return Abs(x) < 1.1754944e-38f ? 0.0f : x; }
@@ -343,17 +381,21 @@ private:
         Design(highCutFilter, highCut);
         duckGain = duckTarget = 1.0f;
         duckSustain = 0.0f;
+        hostGlidesLeft = 0;
+        churchGlidesLeft = 0;
     }
 
     void Design(Filter& f, float hz) const {
         f.g = static_cast<float>(std::tan(kPi * Clamp(static_cast<double>(hz), 10.0, 0.45 * churchRate) / churchRate));
+        f.a1 = 1.0f / (1.0f + f.g * (f.g + f.k));
+        f.a2 = f.g * f.a1;
+        f.a3 = f.g * f.a2;
     }
 
     static float Run(const Filter& f, Pass& s, float x, float& high) {
-        const float a1 = 1.0f / (1.0f + f.g * (f.g + f.k)), a2 = f.g * a1, a3 = f.g * a2;
         const float v3 = x - s.low;
-        const float v1 = a1 * s.band + a2 * v3;
-        const float v2 = s.low + a2 * s.band + a3 * v3;
+        const float v1 = f.a1 * s.band + f.a2 * v3;
+        const float v2 = s.low + f.a2 * s.band + f.a3 * v3;
         s.band = Settled(2.0f * v1 - s.band);
         s.low = Settled(2.0f * v2 - s.low);
         high = x - f.k * v1 - v2;
@@ -361,16 +403,26 @@ private:
     }
 
     void HostTurn() {
+        if (duckAsked <= 0.0f) {
+            duckTarget = 1.0f;
+            return;
+        }
         const float levelDb = 20.0f * std::log10(duckEnv + 1.0e-12f);
         const float over = Clamp((levelDb - kDuckFloorDb) / kDuckRangeDb, 0.0f, 1.0f);
         duckTarget = std::pow(10.0f, -duckAsked * over * kDuckDepthDb / 20.0f);
     }
 
     void ChurchTurn() {
-        lowCut *= std::pow(lowCutAsked / lowCut, kCornerGlide);
-        highCut *= std::pow(highCutAsked / highCut, kCornerGlide);
-        Design(lowCutFilter, lowCut);
-        Design(highCutFilter, highCut);
+        if (lowCut != lowCutAsked) {
+            lowCut *= std::pow(lowCutAsked / lowCut, kCornerGlide);
+            if (Abs(lowCut - lowCutAsked) <= 1.0e-3f * lowCutAsked) lowCut = lowCutAsked;
+            Design(lowCutFilter, lowCut);
+        }
+        if (highCut != highCutAsked) {
+            highCut *= std::pow(highCutAsked / highCut, kCornerGlide);
+            if (Abs(highCut - highCutAsked) <= 1.0e-3f * highCutAsked) highCut = highCutAsked;
+            Design(highCutFilter, highCut);
+        }
         if (delayFade >= delayFadeSpan && preDelayAsked != delay) {
             delayBefore = delay;
             delay = preDelayAsked;
@@ -379,6 +431,8 @@ private:
     }
 
     void Church(const float* inLeft, const float* inRight, float* outLeft, float* outRight, int frames) {
+        const bool glidesActive = churchGlidesLeft > 0;
+        if (glidesActive) churchGlidesLeft = Max(0, churchGlidesLeft - frames);
         for (int i = 0; i < frames; ++i) {
             const float inL = inLeft[i], inR = inRight[i];
             if (resting) {
@@ -419,9 +473,18 @@ private:
             const float heard = 0.5f * (heardL + heardR);
             const float heardDiff = 0.5f * (heardL - heardR);
             float others[kPlaces - 1], othersDiff[kPlaces - 1];
-            for (std::size_t p = 0; p < kPlaces; ++p) {
-                place[p] += Step(placeAsked[p] - place[p], churchGlide);
-                if (p > 0) {
+            if (glidesActive) {
+                for (std::size_t p = 0; p < kPlaces; ++p) {
+                    place[p] += Step(placeAsked[p] - place[p], churchGlide);
+                    if (p > 0) {
+                        others[p - 1] = place[p] * heard;
+                        othersDiff[p - 1] = place[p] * heardDiff;
+                    }
+                }
+                lowCutMix += Step(lowCutMixAsked - lowCutMix, churchGlide);
+                highCutMix += Step(highCutMixAsked - highCutMix, churchGlide);
+            } else {
+                for (std::size_t p = 1; p < kPlaces; ++p) {
                     others[p - 1] = place[p] * heard;
                     othersDiff[p - 1] = place[p] * heardDiff;
                 }
@@ -429,24 +492,24 @@ private:
             float roomLeft, roomRight;
             nave.Process(heardL, heardR, roomLeft, roomRight, others, othersDiff);
 
-            lowCutMix += Step(lowCutMixAsked - lowCutMix, churchGlide);
-            highCutMix += Step(highCutMixAsked - highCutMix, churchGlide);
             float ears[2] = { roomLeft, roomRight };
-            for (std::size_t ear = 0; ear < 2; ++ear) {
-                if (lowCutMix > 0.0f) {
-                    float high;
-                    Run(lowCutFilter, lowState[ear], ears[ear], high);
-                    ears[ear] = ears[ear] + lowCutMix * (high - ears[ear]);
-                } else {
-                    lowState[ear] = {};
-                }
-                if (highCutMix > 0.0f) {
-                    float high;
-                    const float lp = Run(highCutFilter, highState[ear], ears[ear], high);
-                    ears[ear] = ears[ear] + highCutMix * (lp - ears[ear]);
-                } else {
-                    highState[ear] = {};
-                }
+            if (lowCutMix > 0.0f) {
+                float high;
+                Run(lowCutFilter, lowState[0], ears[0], high);
+                ears[0] = ears[0] + lowCutMix * (high - ears[0]);
+                Run(lowCutFilter, lowState[1], ears[1], high);
+                ears[1] = ears[1] + lowCutMix * (high - ears[1]);
+            } else {
+                lowState = {};
+            }
+            if (highCutMix > 0.0f) {
+                float high;
+                const float lp0 = Run(highCutFilter, highState[0], ears[0], high);
+                ears[0] = ears[0] + highCutMix * (lp0 - ears[0]);
+                const float lp1 = Run(highCutFilter, highState[1], ears[1], high);
+                ears[1] = ears[1] + highCutMix * (lp1 - ears[1]);
+            } else {
+                highState = {};
             }
             outLeft[i] = ears[0];
             outRight[i] = ears[1];
@@ -471,14 +534,13 @@ private:
         Settle();
     }
 
-    Nave nave;
-    RateBridge<2> bridge;
+    // Hot scalar state FIRST so offsets fit in small immediate displacements.
     int rate = 48000, churchRate = 48000;
-    bool nativeRate = true, freezeActive = false;
-    std::array<std::array<float, kBlock>, 2> wetBuffer {};
-    std::array<std::array<float, kPreDelaySize>, 2> preDelay {};
+    bool nativeRate = true, freezeActive = false, resting = true;
     int delayAt = 0, delay = 0, delayBefore = 0, delayFade = kFadeSpanDefault, delayFadeSpan = kFadeSpanDefault;
     int preDelayAsked = 0, tailGuard = 0;
+    int untilHostTurn = 0, untilChurchTurn = 0, quietFor = 0;
+    int hostGlidesLeft = 0, churchGlidesLeft = 0;
     static constexpr int kFadeSpanDefault = Nave::kFadeSamples;
     std::array<float, kPlaces> place {}, placeAsked {};
     std::array<Pass, 2> lowState {}, highState {};
@@ -499,8 +561,10 @@ private:
     std::array<float, 2> dcPrevIn {}, dcPrevOut {};
     std::array<float, 2> drySeatGain { { 1.0f, 1.0f } }, drySeatGainAsked { { 1.0f, 1.0f } };
     std::array<float, 2> dryShadow { { 0.0f, 0.0f } }, dryShadowAsked { { 0.0f, 0.0f } }, dryShadowState { { 0.0f, 0.0f } };
-    int untilHostTurn = 0, untilChurchTurn = 0, quietFor = 0;
-    bool resting = true;
+    std::array<std::array<float, kBlock>, 2> wetBuffer {};
+    std::array<std::array<float, kPreDelaySize>, 2> preDelay {};
+    RateBridge<2> bridge;
+    Nave nave;
 };
 
 } // namespace oregana

@@ -4,31 +4,42 @@
 //
 // Cruciform two-box model (Nave + Transept/Crossing) parameterized from real
 // ecclesiastical proportions and the golden ratio (phi ~ 1.618). First come
-// geometric early reflections from both volumes: Box 1 (nave walls, back wall,
-// pew floor, high vault) plus Box 2 (transept end walls, taller crossing dome
-// or lantern, and four crossing stone piers) so large cathedrals bloom smoothly
-// from onset and sounds originating "from the top" (an organ loft under the
-// vault) carry natural overhead canopy cues. Per-source stereo differential
-// buffers keep left/right localization synced across Distance.
+// geometric early reflections from both volumes: Box 1 (nave side walls gated
+// outside the crossing, west and east/apse end walls, pew floor, nave vault)
+// plus Box 2 (transept end/side walls gated through the crossing bay, taller
+// crossing dome or lantern, and four crossing stone piers) with two-bus
+// spectral warmth (warm pew/air vs bright stone) so large cathedrals bloom
+// smoothly from onset and sounds originating "from the top" (an organ loft
+// under the vault) carry natural overhead canopy cues. Per-source stereo
+// differential buffers keep left/right localization synced across Distance.
 //
 // Early reflections pass through a mono-compatible three-stage common stone
 // Schroeder diffuser (zero comb filtering at Width = 0 or L+R sum) followed by
-// an orthogonal M/S >220 Hz Side diffuser (zero crossover notches).
+// an orthogonal M/S >160 Hz Side diffuser (zero crossover notches).
 //
 // Then the coupled reverberant field: two 16-line Hadamard networks (16 Nave
 // lines + 16 longer Transept/Crossing lines interleaved around golden-ratio
 // prime lengths) mixed via exact double-bent non-Walsh sign masks and coupled
-// through an energy-preserving Givens crossing aperture for natural two-slope
-// decay. Each line includes Decay, Decay Bass (<250 Hz), surface Decay Treble,
-// ISO 9613-1 air absorption, controllable drift modulation, low-frequency stereo
-// coherence (<150 Hz), and clickless Freeze.
+// through an energy-preserving unitary frequency-aware Givens crossing
+// aperture for natural two-slope decay. Each line includes Decay, Decay Bass,
+// surface Decay Treble, ISO 9613-1 air absorption, cubic-interpolated drift
+// modulation, low-frequency stereo coherence (<150 Hz), and clickless Freeze.
 
 #include "DspMath.h"
+
+#if defined(__clang__) || defined(__GNUC__)
+#define NAVE_ALWAYS_INLINE __attribute__((always_inline))
+#define NAVE_FORCE_INLINE __attribute__((always_inline)) inline
+#else
+#define NAVE_ALWAYS_INLINE
+#define NAVE_FORCE_INLINE inline
+#endif
 
 #include <array>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <type_traits>
 
 namespace oregana {
 
@@ -45,12 +56,12 @@ public:
     };
 
     // Real ecclesiastical & golden-ratio (1.618) cruciform proportions.
-    // kArchChurch preserves Oregana's 14 m wide x 18 m vault benchmark gallery.
+    // Preserves Oregana's 14 m wide x 18 m vault benchmark gallery for kArchChurch.
     static constexpr std::array<BuildingSpec, kArchitectures> kArchitecturesSpec { {
-        { 7.5,  12.14,  9.0, 1.4, 10.5,  4.6, 10.2, 0.62,  4.6,  8.5,   0.42, 0.88, 0.72, 0.46, 0.14, 1.04 },
-        { 14.0, 22.65, 18.0, 2.0, 22.65, 8.65, 22.0, 0.62,  8.0, 19.242, 0.45, 0.90, 0.74, 0.50, 0.22, 1.10 },
-        { 17.5, 34.0,  24.0, 2.6, 34.0, 13.0, 31.5, 0.62, 10.5, 22.0,   0.40, 0.91, 0.78, 0.54, 0.30, 1.16 },
-        { 22.0, 52.0,  35.6, 3.2, 46.0, 16.5, 44.5, 0.62, 13.5, 30.0,   0.38, 0.92, 0.80, 0.58, 0.36, 1.22 },
+        { 7.5,  19.64,  9.0,  1.4, 12.14,  4.64, 10.6, 0.618,  4.6,  8.5,   0.42, 0.88, 0.72, 0.38, 0.14, 1.06 },
+        { 14.0, 36.65, 18.0,  2.0, 22.65,  8.65, 21.6, 0.618,  8.0, 19.242, 0.45, 0.90, 0.74, 0.41, 0.18, 1.16 },
+        { 17.5, 45.82, 24.75, 2.6, 28.32, 10.82, 30.2, 0.618, 10.5, 22.0,   0.40, 0.91, 0.78, 0.45, 0.20, 1.30 },
+        { 22.0, 64.00, 35.6,  3.2, 39.55, 15.00, 44.5, 0.618, 13.5, 30.0,   0.38, 0.92, 0.80, 0.48, 0.24, 1.42 },
     } };
 
     // 32 lines split across Nave (0..15) and Transept/Crossing (16..31) with
@@ -79,7 +90,7 @@ public:
     // Independent 4-stage L/R input diffusers into the two 16-line boxes.
     static constexpr std::array<int, 4> kDiffuserSamplesL { { 101, 179, 283, 397 } };
     static constexpr std::array<int, 4> kDiffuserSamplesR { { 109, 193, 293, 419 } };
-    static constexpr int kDiffuserSize = 512;
+    static constexpr int kDiffuserSize = 1024;
     static constexpr float kDiffuserGain = 0.6f;
 
     // Architectural & coupling constants kept public for Churech calibration.
@@ -90,14 +101,17 @@ public:
     static constexpr double kHeadSamples = 30.0;
     static constexpr int kEarlySize = 16384;
     static constexpr int kAhead = 16;
-    static constexpr double kEarlyCorner = 12000.0, kLateCorner = 4600.0, kLateArchCorner = 9200.0;
-    static constexpr double kBassCorner = 250.0, kTrebleFit = 4000.0, kTrebleShare = 0.17;
-    static constexpr double kAirRt4k = 40.0, kAirRtTop = 1.3;
-    static constexpr double kSideBassCorner = 150.0;
+    static constexpr double kEarlyCorner = 12000.0, kEarlyWarmCorner = 3200.0;
+    static constexpr double kLateCorner = 4600.0, kLateArchCorner = 9200.0;
+    static constexpr double kBassCorner = 250.0, kArchBassCorner = 170.0;
+    static constexpr double kTrebleFit = 4000.0, kTrebleShare = 0.17;
+    static constexpr double kAirRt4k = 40.0, kArchAirRt4k = 20.0, kAirRtTop = 1.3;
+    static constexpr double kSideBassCorner = 150.0, kCoupCrossHz = 2200.0, kFreezeTiltHz = 5500.0;
     static constexpr float kSideBassMix = 0.45f;
     static constexpr double kRefDist = 19.242, kNearSoft = 3.5;
     static constexpr float kEarlyGain = 0.140f, kLateGain = 0.118f;
     static constexpr float kLateDirectFeed = 0.94f, kLateEarlyFeed = 0.08f;
+    static constexpr float kArchLateDirectFeed = 0.88f, kArchLateEarlyFeed = 0.14f;
     static constexpr int kFadeSamples = 2400;
 
     static double LineScale(double size) { return size <= 1.0 ? size : std::pow(size, kLineSizeExponent); }
@@ -117,16 +131,26 @@ public:
         useArchScale = true;
     }
 
-    void SetCharacter(double newModDepth, double newEarlyScale, double newLateScale, double newElevation, bool newFreeze) {
+    void SetCharacter(double newModDepth, double newEarlyScale, double newLateScale, double newElevation,
+                      bool newFreeze, double newDistance = 0.0) {
         modDepth = Clamp(newModDepth, 0.0, 1.0);
         earlyScaleAsked = static_cast<float>(Clamp(newEarlyScale, 0.0, 2.5));
         lateScaleAsked = static_cast<float>(Clamp(newLateScale, 0.0, 2.5));
         elevationAsked = static_cast<float>(Clamp(newElevation, 0.0, 1.0) * 0.32);
         freezeAsked = newFreeze;
+        const double d = Clamp(newDistance, 0.0, 1.0);
+        if (useArchScale) {
+            naveFeedAsked = static_cast<float>(0.98 + 0.24 * d);
+            tranFeedAsked = static_cast<float>(1.02 - 0.36 * d);
+        } else {
+            naveFeedAsked = 1.08f;
+            tranFeedAsked = 0.90f;
+        }
+        glidesLeft = static_cast<int>(0.015 * sampleRate) + 16;
     }
 
     void Set(double rt60, double bass, double treble, double size, double width, double seat = 0.0) {
-        const BuildingSpec& spec = kArchitecturesSpec[static_cast<std::size_t>(architecture)];
+        const BuildingSpec& spec = SpecFor(architecture, useArchScale);
         const double sr = sampleRate;
         const double modOver = Max(0.0, (modDepth - 0.25) / 0.75);
         // Preserve <= 0.25 mod scaling bit-exact for Oregana while opening Churech up to 12x (+-12.4 cents).
@@ -138,7 +162,9 @@ public:
                                 || size != lastDesignSize || modDepth != lastDesignMod || sr != lastDesignSr;
         if (needDesign) {
             const double lineScale = LineScale(size);
-            const double k = std::tan(kPi * kBassCorner / sr), fit = std::tan(kPi * kTrebleFit / sr);
+            const double bassHz = useArchScale ? kArchBassCorner : kBassCorner;
+            const double baseAir4k = useArchScale ? kArchAirRt4k : kAirRt4k;
+            const double k = std::tan(kPi * bassHz / sr), fit = std::tan(kPi * kTrebleFit / sr);
             const double surfFactor = Clamp(treble * 1.15, 0.05, 0.96);
             const double tranFactor = std::sqrt(spec.tranDecayRatio);
             const double rtNave = Max(0.2, rt60 / tranFactor);
@@ -146,12 +172,13 @@ public:
             // Preserve calibrated 1.3 s air HF ceiling at <= 0.25 treble while relaxing up to 8.0 s for bright halls.
             const double trebleOver = Clamp((treble - 0.25) / 0.35, 0.0, 1.0);
             const double airTopRt = kAirRtTop + 6.7 * trebleOver * trebleOver;
+            const double air4kRt = useArchScale ? (baseAir4k + 20.0 * trebleOver * trebleOver) : baseAir4k;
 
             for (std::size_t i = 0; i < kLines; ++i) {
                 const double lineRt = i < kBoxLines ? rtNave : rtTran;
                 const double surfTopRt = lineRt * surfFactor;
                 const double surf4kRt = lineRt / (1.0 + kTrebleShare * (1.0 / surfFactor - 1.0));
-                const double eff4kRt = 1.0 / (1.0 / surf4kRt + 1.0 / kAirRt4k);
+                const double eff4kRt = 1.0 / (1.0 / surf4kRt + 1.0 / air4kRt);
                 const double effTopRt = 1.0 / (1.0 / surfTopRt + 1.0 / airTopRt);
                 const double safe4kRt = Min(eff4kRt, lineRt * 0.98);
                 const double safeTopRt = Min(effTopRt, safe4kRt * 0.75);
@@ -178,13 +205,18 @@ public:
 
             const double lateHz = useArchScale ? kLateArchCorner : kLateCorner;
             earlyPole = static_cast<float>(std::exp(-kTwoPi * kEarlyCorner / sr));
+            earlyWarmPole = static_cast<float>(std::exp(-kTwoPi * kEarlyWarmCorner / sr));
             latePole = static_cast<float>(std::exp(-kTwoPi * lateHz / sr));
             sideBassPole = static_cast<float>(std::exp(-kTwoPi * kSideBassCorner / sr));
             sideScatPole = static_cast<float>(std::exp(-kTwoPi * kEarlySideCorner / sr));
             overShelfPole = static_cast<float>(std::exp(-kTwoPi * kOverShelfCorner / sr));
+            freezeTiltPole = static_cast<float>(std::exp(-kTwoPi * kFreezeTiltHz / sr));
+            const double tCoup = std::tan(kPi * kCoupCrossHz / sr);
+            coupApCoeff = static_cast<float>((tCoup - 1.0) / (tCoup + 1.0));
             widthGlide = static_cast<float>(1.0 / (0.01 * sr));
             fadeStep = static_cast<float>(1.0 / (0.05 * sr));
             freezeStep = static_cast<float>(1.0 / (0.04 * sr));
+            freezeCaptureLimit = static_cast<int>((useArchScale ? 0.16 * std::sqrt(Max(1.0, lineScale)) : 0.16) * sr);
             quietLimit = static_cast<int>(kLongCap);
 
             earlySidePreDelayLag = Max(1, static_cast<int>(kEarlySidePreDelay * rateRatio + 0.5));
@@ -192,9 +224,10 @@ public:
                 earlyCommonLag[kStage] = Max(1, static_cast<int>(kEarlyCommonSamples[kStage] * rateRatio + 0.5));
             for (std::size_t kStage = 0; kStage < kEarlySideSamples.size(); ++kStage)
                 earlySideLag[kStage] = Max(1, static_cast<int>(kEarlySideSamples[kStage] * rateRatio + 0.5));
+            const double diffScale = useArchScale ? std::sqrt(lineScale) : 1.0;
             for (std::size_t kStage = 0; kStage < 4; ++kStage) {
-                diffuserLagL[kStage] = Max(1, static_cast<int>(kDiffuserSamplesL[kStage] * rateRatio + 0.5));
-                diffuserLagR[kStage] = Max(1, static_cast<int>(kDiffuserSamplesR[kStage] * rateRatio + 0.5));
+                diffuserLagL[kStage] = Clamp(static_cast<int>(kDiffuserSamplesL[kStage] * diffScale * rateRatio + 0.5), 1, kDiffuserSize - 1);
+                diffuserLagR[kStage] = Clamp(static_cast<int>(kDiffuserSamplesR[kStage] * diffScale * rateRatio + 0.5), 1, kDiffuserSize - 1);
             }
 
             lastDesignArch = architecture;
@@ -206,6 +239,7 @@ public:
             lastDesignMod = modDepth;
             lastDesignSr = sr;
             designValid = true;
+            lossStepsLeft = 64;
         }
 
         const double w = Clamp(width, 0.0, 1.0);
@@ -216,7 +250,7 @@ public:
         midBassBoostAsked = static_cast<float>(0.5 * (std::sqrt(1.0 + lostSideShare * (s0 * s0) / (m0 * m0)) - 1.0));
         lateM0Asked = m0;
         lateS0Asked = s0;
-        ApplyWidthForSize((!resting && freezeMix > 0.5f && shapes[1].size > 0.0) ? shapes[1].size : size);
+        ApplyWidthForSize((!resting && freezeMix > 0.5f && shapes[activeShape].size > 0.0) ? shapes[activeShape].size : size);
         lateInWidthAsked = static_cast<float>(w);
 
         // Orthogonal zero-comb early width: th = 0.82 * w keeps M and S flat with constant stereo power.
@@ -225,16 +259,25 @@ public:
         earlySideNatAsked = static_cast<float>(w);
         earlySideScatAsked = static_cast<float>(std::sin(th));
         earlyScatAsked = static_cast<float>(spec.scatterGain);
-        coupCosAsked = static_cast<float>(std::cos(spec.coupling));
-        coupSinAsked = static_cast<float>(std::sin(spec.coupling));
+        if (useArchScale) {
+            const double halfTh = 0.5 * Clamp(1.35 * spec.coupling, 0.0, 0.48 * kPi);
+            coupCosAsked = static_cast<float>(std::cos(halfTh));
+            coupSinAsked = static_cast<float>(std::sin(halfTh));
+        } else {
+            coupCosAsked = static_cast<float>(std::cos(spec.coupling));
+            coupSinAsked = static_cast<float>(std::sin(spec.coupling));
+        }
         driftPeak = static_cast<float>(modScale * kDriftSamples * rateRatio);
         headSpan = kHeadSamples * rateRatio;
 
         const double maxSeat = useArchScale ? Max(2.5, 0.5 * spec.naveWide - 1.5) : kSeatMost;
         asked = { size, w, Clamp(seat, -maxSeat, maxSeat), architecture, useArchScale, rateRatio, placesRev };
+        glidesLeft = static_cast<int>(0.015 * sr) + 16;
 
         if (resting) {
             loss = wanted;
+            lossStepsLeft = 0;
+            activeShape = 1;
             Build(shapes[1], asked);
             fade = 1.0f;
             lateMid = lateMidAsked;
@@ -250,6 +293,9 @@ public:
             elevation = elevationAsked;
             coupCos = coupCosAsked;
             coupSin = coupSinAsked;
+            naveFeed = naveFeedAsked;
+            tranFeed = tranFeedAsked;
+            glidesLeft = 0;
             freezeMix = 0.0f;
             freezeLatched = false;
             freezeCaptureCount = 0;
@@ -257,10 +303,21 @@ public:
     }
 
     void Stand(int source, double forward, double higher) {
-        const BuildingSpec& spec = kArchitecturesSpec[static_cast<std::size_t>(architecture)];
-        const Place next { Max(forward, 0.5 - spec.fromWall), higher };
+        const BuildingSpec& spec = SpecFor(architecture, useArchScale);
+        const Place next { Max(forward, 0.5 - spec.fromWall), higher, -1.0 };
         Place& cur = places[static_cast<std::size_t>(source)];
-        if (next.forward != cur.forward || next.higher != cur.higher) {
+        if (next.forward != cur.forward || next.higher != cur.higher || next.listenerY != cur.listenerY) {
+            cur = next;
+            ++placesRev;
+            asked.placesRev = placesRev;
+        }
+    }
+
+    void StandPair(int source, double srcY, double listenerY, double higher) {
+        const BuildingSpec& spec = SpecFor(architecture, useArchScale);
+        const Place next { Max(srcY - spec.fromWall, 0.5 - spec.fromWall), higher, Max(0.5, listenerY) };
+        Place& cur = places[static_cast<std::size_t>(source)];
+        if (next.forward != cur.forward || next.higher != cur.higher || next.listenerY != cur.listenerY) {
             cur = next;
             ++placesRev;
             asked.placesRev = placesRev;
@@ -270,6 +327,7 @@ public:
     void Clear() {
         for (std::size_t i = 0; i < kLines; ++i) {
             airIn[i] = airOut[i] = shelfOut[i] = freezeApState[i] = freezeApA[i] = 0.0f;
+            coupApV[i] = 0.0f;
             freezeApC[i] = 1.0f;
             for (std::size_t term = 0; term < kLossTerms; ++term) loss[term][i] = wanted[term][i];
             driftCos[i] = std::cos(2.399963229728653 * static_cast<double>(i));
@@ -288,12 +346,15 @@ public:
         earlyQuiet.fill(kEarlySize);
         earlyDiffQuiet.fill(kEarlySize);
         reflected = {};
+        reflectedWarm = {};
         overhead = {};
         write = 0;
         shortFilled = longFilled = false;
         untilTurn = 0;
-        stEarlyL = stEarlyR = stOverL = stOverR = stMidLow = stLateL = stLateR = stMidBass = stSideBass = 0.0f;
+        stEarlyL = stEarlyR = stEarlyWarmL = stEarlyWarmR = stOverL = stOverR = 0.0f;
+        stMidLow = stLateL = stLateR = stMidBass = stSideBass = stFreezeL = stFreezeR = 0.0f;
         for (auto& ear : directBuffer) ear.fill(0.0f);
+        activeShape = 1;
         Build(shapes[1], asked);
         fade = 1.0f;
         lateMid = lateMidAsked;
@@ -309,6 +370,10 @@ public:
         elevation = elevationAsked;
         coupCos = coupCosAsked;
         coupSin = coupSinAsked;
+        naveFeed = naveFeedAsked;
+        tranFeed = tranFeedAsked;
+        glidesLeft = 0;
+        lossStepsLeft = 0;
         freezeMix = 0.0f;
         freezeLatched = false;
         freezeCaptureCount = 0;
@@ -334,20 +399,26 @@ public:
 
         const std::size_t ahead = static_cast<std::size_t>(write & (kAhead - 1));
         if (ahead == 0) {
-            if (fade >= 1.0f && freezeMix <= 0.5f && (asked.size != shapes[1].size || asked.width != shapes[1].width
-                                                      || asked.seat != shapes[1].seat || asked.arch != shapes[1].arch
-                                                      || asked.useArch != shapes[1].useArch
-                                                      || asked.rateRatio != shapes[1].rateRatio
-                                                      || asked.placesRev != shapes[1].placesRev)) {
-                shapes[0] = shapes[1];
-                Build(shapes[1], asked);
-                ApplyWidthForSize(shapes[1].size);
+            Shape& curCheck = shapes[activeShape];
+            if (fade >= 1.0f && freezeMix <= 0.5f && (asked.size != curCheck.size || asked.width != curCheck.width
+                                                      || asked.seat != curCheck.seat || asked.arch != curCheck.arch
+                                                      || asked.useArch != curCheck.useArch
+                                                      || asked.rateRatio != curCheck.rateRatio
+                                                      || asked.placesRev != curCheck.placesRev)) {
+                activeShape = 1u - activeShape;
+                Build(shapes[activeShape], asked);
+                ApplyWidthForSize(shapes[activeShape].size);
+                glidesLeft = static_cast<int>(0.015 * sampleRate) + 16;
                 fade = 0.0f;
             }
-            Reflect(shapes[1], reflected[0], overhead[0]);
-            if (fade < 1.0f) Reflect(shapes[0], reflected[1], overhead[1]);
+            Reflect(shapes[activeShape], reflected[0], reflectedWarm[0], overhead[0]);
+            if (fade < 1.0f) Reflect(shapes[1u - activeShape], reflected[1], reflectedWarm[1], overhead[1]);
         }
+        const Shape& curShape = shapes[activeShape];
+        const Shape& prevShape = shapes[1u - activeShape];
         const bool fading = fade < 1.0f;
+        const bool archMode = curShape.useArch;
+
         float freezeTarget = 0.0f;
         if (!freezeAsked) {
             freezeLatched = false;
@@ -359,7 +430,7 @@ public:
             freezeTarget = 1.0f;
         } else {
             ++freezeCaptureCount;
-            if (freezeCaptureCount >= static_cast<int>(0.16 * sampleRate)) {
+            if (freezeCaptureCount >= freezeCaptureLimit) {
                 freezeLatched = true;
                 freezeTarget = 1.0f;
             }
@@ -371,12 +442,13 @@ public:
 
 #if defined(OREGANA_FOUR)
         Float4 out[kLines / 4];
-        for (std::size_t i = 0; i < kLines; i += 4) {
+        auto runFdnGroup = [&](auto tagFilled, auto tagFreeze, auto tagCubic, std::size_t g) NAVE_ALWAYS_INLINE {
+            const std::size_t i = g << 2;
             const Float4 drifted = Lanes(offset, i) + Lanes(offsetStep, i);
             Keep(offset, i, drifted);
-            Float4 heard = Lines(i, drifted, shapes[1].length, freezeKeep);
+            Float4 heard = LinesGroup<decltype(tagFilled), decltype(tagCubic)>(g, drifted, curShape.length, freezeKeep);
             if (fading) {
-                const Float4 before = Lines(i, drifted, shapes[0].length, freezeKeep);
+                const Float4 before = LinesGroup<decltype(tagFilled), decltype(tagCubic)>(g, drifted, prevShape.length, freezeKeep);
                 heard = before + fade * (heard - before);
             }
             const Float4 airBefore = Lanes(airOut, i);
@@ -385,24 +457,47 @@ public:
             Keep(airIn, i, heard);
             Keep(airOut, i, air);
             Keep(shelfOut, i, shelved);
-            if (freezeKeep > 0.0f) {
+            if constexpr (decltype(tagFreeze)::value) {
                 const Float4 fa = Lanes(freezeApA, i), fc = Lanes(freezeApC, i), fz = Lanes(freezeApState, i);
                 const Float4 fy = fa * heard + fc * fz;
                 const Float4 fzNext = fc * heard - fa * fz;
                 Keep(freezeApState, i, Unless(Abs(fzNext) < Four(1.1754944e-38f), fzNext));
-                out[i >> 2] = shelved + freezeKeep * (fy - shelved);
+                out[g] = shelved + freezeKeep * (fy - shelved);
             } else {
                 Keep(freezeApState, i, heard);
-                out[i >> 2] = shelved;
+                out[g] = shelved;
             }
+        };
+        auto runGroups = [&](auto tagFilled, auto tagFreeze) NAVE_ALWAYS_INLINE {
+            if (!decltype(tagFreeze)::value && decltype(tagFilled)::value && archMode && modDepth > 0.0) {
+#if defined(__clang__)
+#pragma unroll
+#endif
+                for (std::size_t g = 0; g < kLines / 4; ++g)
+                    runFdnGroup(tagFilled, tagFreeze, std::true_type {}, g);
+            } else {
+#if defined(__clang__)
+#pragma unroll
+#endif
+                for (std::size_t g = 0; g < kLines / 4; ++g)
+                    runFdnGroup(tagFilled, tagFreeze, std::false_type {}, g);
+            }
+        };
+        if (longFilled) {
+            if (freezeKeep > 0.0f) runGroups(std::true_type {}, std::true_type {});
+            else runGroups(std::true_type {}, std::false_type {});
+        } else {
+            if (freezeKeep > 0.0f) runGroups(std::false_type {}, std::true_type {});
+            else runGroups(std::false_type {}, std::false_type {});
         }
 #else
         std::array<float, kLines> out;
+        const bool useCubic = archMode && longFilled && modDepth > 0.0 && freezeKeep <= 0.0f;
         for (std::size_t i = 0; i < kLines; ++i) {
             offset[i] += offsetStep[i];
-            float heard = Line(i, shapes[1].length[i], freezeKeep);
+            float heard = Line(i, curShape.length[i], freezeKeep, useCubic);
             if (fading) {
-                const float before = Line(i, shapes[0].length[i], freezeKeep);
+                const float before = Line(i, prevShape.length[i], freezeKeep, useCubic);
                 heard = before + fade * (heard - before);
             }
             const float air = loss[kT0][i] * heard + loss[kT1][i] * airIn[i] - loss[kTa][i] * airOut[i];
@@ -435,45 +530,67 @@ public:
         Hear(0, first, firstDiff);
 
         float refL = reflected[0][0][ahead], refR = reflected[0][1][ahead];
+        float refWarmL = reflectedWarm[0][0][ahead], refWarmR = reflectedWarm[0][1][ahead];
         float ovrL = overhead[0][0][ahead], ovrR = overhead[0][1][ahead];
         if (fading) {
             refL = reflected[1][0][ahead] + fade * (refL - reflected[1][0][ahead]);
             refR = reflected[1][1][ahead] + fade * (refR - reflected[1][1][ahead]);
+            refWarmL = reflectedWarm[1][0][ahead] + fade * (refWarmL - reflectedWarm[1][0][ahead]);
+            refWarmR = reflectedWarm[1][1][ahead] + fade * (refWarmR - reflectedWarm[1][1][ahead]);
             ovrL = overhead[1][0][ahead] + fade * (ovrL - overhead[1][0][ahead]);
             ovrR = overhead[1][1][ahead] + fade * (ovrR - overhead[1][1][ahead]);
             fade += fadeStep;
         }
 
-        // Apply gentle overhead high-frequency presence to vault/crossing canopy reflections ("from the top").
-        elevation += widthGlide * (elevationAsked - elevation);
+        if (glidesLeft > 0) {
+            --glidesLeft;
+            elevation += widthGlide * (elevationAsked - elevation);
+            earlyScat += widthGlide * (earlyScatAsked - earlyScat);
+            earlyMidShelf += widthGlide * (earlyMidShelfAsked - earlyMidShelf);
+            earlySideNat += widthGlide * (earlySideNatAsked - earlySideNat);
+            earlySideScat += widthGlide * (earlySideScatAsked - earlySideScat);
+            earlyScale += widthGlide * (earlyScaleAsked - earlyScale);
+            lateScale += widthGlide * (lateScaleAsked - lateScale);
+            lateInWidth += widthGlide * (lateInWidthAsked - lateInWidth);
+            coupCos += widthGlide * (coupCosAsked - coupCos);
+            coupSin += widthGlide * (coupSinAsked - coupSin);
+            naveFeed += widthGlide * (naveFeedAsked - naveFeed);
+            tranFeed += widthGlide * (tranFeedAsked - tranFeed);
+            lateMid += widthGlide * (lateMidAsked - lateMid);
+            lateSide += widthGlide * (lateSideAsked - lateSide);
+            midBassBoost += widthGlide * (midBassBoostAsked - midBassBoost);
+        }
+
+        // Apply gentle overhead high-frequency presence and warm pew/air filtering.
         stOverL = Settled(ovrL + overShelfPole * (stOverL - ovrL));
         stOverR = Settled(ovrR + overShelfPole * (stOverR - ovrR));
-        const float combL = refL + ovrL + elevation * (ovrL - stOverL);
-        const float combR = refR + ovrR + elevation * (ovrR - stOverR);
+        const float warmL = stEarlyWarmL = archMode ? Settled(refWarmL + earlyWarmPole * (stEarlyWarmL - refWarmL)) : 0.0f;
+        const float warmR = stEarlyWarmR = archMode ? Settled(refWarmR + earlyWarmPole * (stEarlyWarmR - refWarmR)) : 0.0f;
+        const float combL = refL + warmL + ovrL + elevation * (ovrL - stOverL);
+        const float combR = refR + warmR + ovrR + elevation * (ovrR - stOverR);
 
         stEarlyL = Settled(combL + earlyPole * (stEarlyL - combL));
         stEarlyR = Settled(combR + earlyPole * (stEarlyR - combR));
 
         // Common mono-safe 3-stage stone/statuary Schroeder allpass (0 dB flat, zero mono comb).
-        earlyScat += widthGlide * (earlyScatAsked - earlyScat);
         float cL = stEarlyL, cR = stEarlyR;
         for (std::size_t st = 0; st < kEarlyCommonSamples.size(); ++st) {
+            const float gEarly = (archMode && (st & 1u)) ? -earlyScat : earlyScat;
             const int lag = earlyCommonLag[st];
             auto& bL = earlyCommonBuf[0][st];
             const float dL = bL[static_cast<std::size_t>((write - lag) & (kEarlyDiffSize - 1))];
-            const float vL = cL - earlyScat * dL;
+            const float vL = cL - gEarly * dL;
             bL[static_cast<std::size_t>(write & (kEarlyDiffSize - 1))] = Settled(vL);
-            cL = dL + earlyScat * vL;
+            cL = dL + gEarly * vL;
 
             auto& bR = earlyCommonBuf[1][st];
             const float dR = bR[static_cast<std::size_t>((write - lag) & (kEarlyDiffSize - 1))];
-            const float vR = cR - earlyScat * dR;
+            const float vR = cR - gEarly * dR;
             bR[static_cast<std::size_t>(write & (kEarlyDiffSize - 1))] = Settled(vR);
-            cR = dR + earlyScat * vR;
+            cR = dR + gEarly * vR;
         }
 
         // Orthogonal M/S Side-only >160 Hz scattering: zero crossover notch and zero mono-sum comb.
-        // Pre-delay + alternating-sign allpasses ensure zero-lag <mOut, scatSide> == 0 (L/R mirror symmetric).
         const float eMid = 0.5f * (cL + cR), eSide = 0.5f * (cL - cR);
         stMidLow = Settled(eMid + sideScatPole * (stMidLow - eMid));
         const float eMidHi = eMid - stMidLow;
@@ -488,22 +605,15 @@ public:
             scatSide = dS + gS * vS;
         }
 
-        earlyMidShelf += widthGlide * (earlyMidShelfAsked - earlyMidShelf);
-        earlySideNat += widthGlide * (earlySideNatAsked - earlySideNat);
-        earlySideScat += widthGlide * (earlySideScatAsked - earlySideScat);
-        earlyScale += widthGlide * (earlyScaleAsked - earlyScale);
-        lateScale += widthGlide * (lateScaleAsked - lateScale);
-        lateInWidth += widthGlide * (lateInWidthAsked - lateInWidth);
-        coupCos += widthGlide * (coupCosAsked - coupCos);
-        coupSin += widthGlide * (coupSinAsked - coupSin);
-
         const float mOut = eMid - earlyMidShelf * eMidHi;
         const float sOut = earlySideNat * eSide + earlySideScat * scatSide;
         const float earEarlyL = mOut + sOut, earEarlyR = mOut - sOut;
 
         // Width-aware stereo feed so pure-Side input collapses cleanly at Width = 0.
-        const float rawFeedL = kLateDirectFeed * inL + kLateEarlyFeed * earEarlyL;
-        const float rawFeedR = kLateDirectFeed * inR + kLateEarlyFeed * earEarlyR;
+        const float directFeed = archMode ? kArchLateDirectFeed : kLateDirectFeed;
+        const float earlyFeed = archMode ? kArchLateEarlyFeed : kLateEarlyFeed;
+        const float rawFeedL = directFeed * inL + earlyFeed * earEarlyL;
+        const float rawFeedR = directFeed * inR + earlyFeed * earEarlyR;
         const float rawFeedM = 0.5f * (rawFeedL + rawFeedR), rawFeedS = 0.5f * (rawFeedL - rawFeedR);
         const float feedL = rawFeedM + lateInWidth * rawFeedS;
         const float feedR = rawFeedM - lateInWidth * rawFeedS;
@@ -511,72 +621,125 @@ public:
         stLateL = Settled(feedL + latePole * (stLateL - feedL));
         stLateR = Settled(feedR + latePole * (stLateR - feedR));
         float spreadL = stLateL, spreadR = stLateR;
+        static constexpr std::array<float, 4> kArchDiffGains { { 0.60f, -0.58f, 0.55f, -0.52f } };
         for (std::size_t st = 0; st < 4; ++st) {
+            const float gDiff = archMode ? kArchDiffGains[st] : kDiffuserGain;
             auto& bL = diffuserBuffer[0][st];
             const float dL = bL[static_cast<std::size_t>((write - diffuserLagL[st]) & (kDiffuserSize - 1))];
-            const float vL = spreadL + kDiffuserGain * dL;
+            const float vL = spreadL + gDiff * dL;
             bL[static_cast<std::size_t>(write & (kDiffuserSize - 1))] = Settled(vL);
-            spreadL = dL - kDiffuserGain * vL;
+            spreadL = dL - gDiff * vL;
 
             auto& bR = diffuserBuffer[1][st];
             const float dR = bR[static_cast<std::size_t>((write - diffuserLagR[st]) & (kDiffuserSize - 1))];
-            const float vR = spreadR + kDiffuserGain * dR;
+            const float vR = spreadR + gDiff * dR;
             bR[static_cast<std::size_t>(write & (kDiffuserSize - 1))] = Settled(vR);
-            spreadR = dR - kDiffuserGain * vR;
+            spreadR = dR - gDiff * vR;
         }
 
         // Read balanced even/odd taps across coupled Nave (0..15) and Transept/Crossing (16..31) boxes.
         float even = 0.0f, odd = 0.0f;
 #if defined(OREGANA_FOUR)
-        for (std::size_t g = 0; g < kLines / 4; ++g) {
-            const std::size_t base = g * 4;
-            even += ((kOutputSigns >> (base + 0)) & 1u) ? -out[g][0] : out[g][0];
-            odd  += ((kOutputSigns >> (base + 1)) & 1u) ? -out[g][1] : out[g][1];
-            even += ((kOutputSigns >> (base + 2)) & 1u) ? -out[g][2] : out[g][2];
-            odd  += ((kOutputSigns >> (base + 3)) & 1u) ? -out[g][3] : out[g][3];
+        {
+            Float4 tapAcc = Four(0.0f);
+            for (std::size_t g = 0; g < kLines / 4; ++g)
+                tapAcc += (Float4)((UInt4)out[g] ^ SignMask4(kOutputSigns, g << 2));
+            if (archMode) {
+                // XOR (i & 2) parity swap matches input feed parity to balance L/R delay lengths.
+                even = tapAcc[0] + tapAcc[3];
+                odd = tapAcc[1] + tapAcc[2];
+            } else {
+                even = tapAcc[0] + tapAcc[2];
+                odd = tapAcc[1] + tapAcc[3];
+            }
         }
         MixBox(out, 0);
         MixBox(out, 4);
 
-        // Energy-preserving Givens crossing aperture coupling between Nave and Transept boxes.
+        // Energy-preserving unitary Givens crossing aperture coupling between Nave and Transept boxes.
         Float4 fb[kLines / 4];
-        for (std::size_t i = 0; i < kLines; i += 4) {
-            const std::size_t g = i >> 2;
-            const UInt4 fbTurned = UInt4 { (kFeedbackSigns >> i) & 1u, (kFeedbackSigns >> (i + 1)) & 1u,
-                                           (kFeedbackSigns >> (i + 2)) & 1u, (kFeedbackSigns >> (i + 3)) & 1u } << 31;
-            fb[g] = (Float4)((UInt4)(kMixGain16 * out[g]) ^ fbTurned);
-        }
-        for (std::size_t g = 0; g < 4; ++g) {
-            const Float4 u = fb[g], v = fb[g + 4];
-            fb[g]     = coupCos * u - coupSin * v;
-            fb[g + 4] = coupSin * u + coupCos * v;
+        for (std::size_t g = 0; g < kLines / 4; ++g)
+            fb[g] = FeedbackGain4(kFeedbackSigns, g << 2) * out[g];
+
+        const Float4 eps4 = Four(1.1754944e-38f);
+        if (archMode) {
+            // Exact paraunitary frequency-aware Givens: R(theta/2) * diag(1, A(z)) * R(theta/2).
+            // Couples at theta at DC and rolls off smoothly to 0 cross-coupling at Nyquist with 0.0 dB energy error.
+            const Float4 ap4 = Four(coupApCoeff);
+            const Float4 hc = Four(coupCos), hs = Four(coupSin);
+            for (std::size_t g = 0; g < 4; ++g) {
+                const Float4 u = fb[g], v = fb[g + 4];
+                const Float4 u1 = hc * u - hs * v;
+                const Float4 v1 = hs * u + hc * v;
+                const std::size_t i = g << 2;
+                const Float4 sv = Lanes(coupApV, i);
+                const Float4 v2 = ap4 * v1 + sv;
+                const Float4 svNext = v1 - ap4 * v2;
+                Keep(coupApV, i, Unless(Abs(svNext) < eps4, svNext));
+                fb[g]     = hc * u1 - hs * v2;
+                fb[g + 4] = hs * u1 + hc * v2;
+            }
+        } else {
+            const Float4 c4 = Four(coupCos), s4 = Four(coupSin);
+            for (std::size_t g = 0; g < 4; ++g) {
+                const Float4 u = fb[g], v = fb[g + 4];
+                fb[g]     = c4 * u - s4 * v;
+                fb[g + 4] = s4 * u + c4 * v;
+            }
         }
 
         bool quiet = inL == 0.0f && inR == 0.0f && freezeKeep == 0.0f;
         Int4 sounding = { 0, 0, 0, 0 };
-        const Float4 spNave = 1.08f * Float4 { spreadL, spreadR, spreadL, spreadR };
-        const Float4 spTran = 0.90f * Float4 { spreadL, spreadR, spreadL, spreadR };
-        for (std::size_t i = 0; i < kLines; i += 4) {
-            const std::size_t g = i >> 2;
-            const UInt4 inTurned = UInt4 { (kInputSigns >> i) & 1u, (kInputSigns >> (i + 1)) & 1u,
-                                           (kInputSigns >> (i + 2)) & 1u, (kInputSigns >> (i + 3)) & 1u } << 31;
-            const Float4& sp = i < kBoxLines ? spNave : spTran;
-            const Float4 mixed = fb[g] + (Float4)((UInt4)sp ^ inTurned);
-            const Float4 in = Unless(Abs(mixed) < Four(1.1754944e-38f), mixed);
-            const int cap = LineCap(i);
-            const auto writeAt = static_cast<std::size_t>(write & (cap - 1));
-            for (std::size_t lane = 0; lane < 4; ++lane) {
-                float* const buf = LinePtr(i + lane);
-                buf[writeAt] = in[lane];
-                if (writeAt == 0) buf[static_cast<std::size_t>(cap)] = in[lane];
+        Float4 spNave, spTran;
+        if (archMode) {
+            const float trL = 0.85f * spreadL + 0.15f * spreadR;
+            const float trR = 0.85f * spreadR + 0.15f * spreadL;
+            spNave = naveFeed * Float4 { spreadL, spreadR, spreadR, spreadL };
+            spTran = tranFeed * Float4 { trL, trR, trR, trL };
+        } else {
+            spNave = 1.08f * Float4 { spreadL, spreadR, spreadL, spreadR };
+            spTran = 0.90f * Float4 { spreadL, spreadR, spreadL, spreadR };
+        }
+        const Float4 zero4 = Four(0.0f);
+        const std::size_t wShort = static_cast<std::size_t>(write & (kShortCap - 1));
+        const std::size_t wLong = static_cast<std::size_t>(write & (kLongCap - 1));
+
+        auto writeGroup = [&](auto& tierArr, std::size_t g, std::size_t laneOff, std::size_t wAt, const Float4& sp) NAVE_ALWAYS_INLINE {
+            const Float4 mixed = fb[g] + (Float4)((UInt4)sp ^ SignMask4(kInputSigns, g << 2));
+            const Float4 in = Unless(Abs(mixed) < eps4, mixed);
+            tierArr[laneOff + 0][wAt] = in[0];
+            tierArr[laneOff + 1][wAt] = in[1];
+            tierArr[laneOff + 2][wAt] = in[2];
+            tierArr[laneOff + 3][wAt] = in[3];
+            sounding |= in != zero4;
+        };
+        writeGroup(naveShort, 0, 0, wShort, spNave);
+        writeGroup(naveShort, 1, 4, wShort, spNave);
+        writeGroup(naveLong,  2, 0, wLong,  spNave);
+        writeGroup(naveLong,  3, 4, wLong,  spNave);
+        writeGroup(tranShort, 4, 0, wShort, spTran);
+        writeGroup(tranShort, 5, 4, wShort, spTran);
+        writeGroup(tranLong,  6, 0, wLong,  spTran);
+        writeGroup(tranLong,  7, 4, wLong,  spTran);
+        if (wShort == 0) {
+            for (std::size_t l = 0; l < 8; ++l) {
+                naveShort[l][kShortCap] = naveShort[l][0];
+                tranShort[l][kShortCap] = tranShort[l][0];
             }
-            sounding |= in != Four(0.0f);
+        }
+        if (wLong == 0) {
+            for (std::size_t l = 0; l < 8; ++l) {
+                naveLong[l][kLongCap] = naveLong[l][0];
+                tranLong[l][kLongCap] = tranLong[l][0];
+            }
         }
         quiet = quiet && (sounding[0] | sounding[1] | sounding[2] | sounding[3]) == 0;
 #else
-        for (std::size_t i = 0; i < kLines; i += 2) {
-            even += ((kOutputSigns >> i) & 1u) ? -out[i] : out[i];
-            odd  += ((kOutputSigns >> (i + 1)) & 1u) ? -out[i + 1] : out[i + 1];
+        for (std::size_t i = 0; i < kLines; ++i) {
+            const float tapped = ((kOutputSigns >> i) & 1u) ? -out[i] : out[i];
+            const std::size_t parity = archMode ? ((i ^ (i >> 1)) & 1u) : (i & 1u);
+            if (parity) odd += tapped;
+            else even += tapped;
         }
         MixBox(out, 0);
         MixBox(out, kBoxLines);
@@ -584,16 +747,33 @@ public:
         std::array<float, kLines> fb;
         for (std::size_t i = 0; i < kLines; ++i)
             fb[i] = (((kFeedbackSigns >> i) & 1u) ? -kMixGain16 : kMixGain16) * out[i];
-        for (std::size_t i = 0; i < kBoxLines; ++i) {
-            const float u = fb[i], v = fb[i + kBoxLines];
-            fb[i]             = coupCos * u - coupSin * v;
-            fb[i + kBoxLines] = coupSin * u + coupCos * v;
+        if (archMode) {
+            for (std::size_t i = 0; i < kBoxLines; ++i) {
+                const float u = fb[i], v = fb[i + kBoxLines];
+                const float u1 = coupCos * u - coupSin * v;
+                const float v1 = coupCos * v + coupSin * u;
+                const float v2 = coupApCoeff * v1 + coupApV[i];
+                coupApV[i] = Settled(v1 - coupApCoeff * v2);
+                fb[i]             = coupCos * u1 - coupSin * v2;
+                fb[i + kBoxLines] = coupSin * u1 + coupCos * v2;
+            }
+        } else {
+            for (std::size_t i = 0; i < kBoxLines; ++i) {
+                const float u = fb[i], v = fb[i + kBoxLines];
+                fb[i]             = coupCos * u - coupSin * v;
+                fb[i + kBoxLines] = coupSin * u + coupCos * v;
+            }
         }
 
         bool quiet = inL == 0.0f && inR == 0.0f && freezeKeep == 0.0f;
+        const float trL = 0.85f * spreadL + 0.15f * spreadR;
+        const float trR = 0.85f * spreadR + 0.15f * spreadL;
         for (std::size_t i = 0; i < kLines; ++i) {
-            const float baseSp = (i & 1u) ? spreadR : spreadL;
-            const float sp = (i < kBoxLines ? 1.08f : 0.90f) * baseSp;
+            const std::size_t parity = archMode ? ((i ^ (i >> 1)) & 1u) : (i & 1u);
+            const float boxL = (archMode && i >= kBoxLines) ? trL : spreadL;
+            const float boxR = (archMode && i >= kBoxLines) ? trR : spreadR;
+            const float baseSp = parity ? boxR : boxL;
+            const float sp = (i < kBoxLines ? naveFeed : tranFeed) * baseSp;
             const float in = Settled(fb[i] + (((kInputSigns >> i) & 1u) ? -sp : sp));
             const int cap = LineCap(i);
             const auto writeAt = static_cast<std::size_t>(write & (cap - 1));
@@ -611,9 +791,6 @@ public:
             longFilled = true;
         }
 
-        lateMid += widthGlide * (lateMidAsked - lateMid);
-        lateSide += widthGlide * (lateSideAsked - lateSide);
-        midBassBoost += widthGlide * (midBassBoostAsked - midBassBoost);
         const float lateGainScaled = kLateGain * lateScale;
         const float rawMid = lateGainScaled * lateMid * (even + odd);
         const float rawApart = lateGainScaled * lateSide * (even - odd);
@@ -621,12 +798,25 @@ public:
         stSideBass = Settled(rawApart + sideBassPole * (stSideBass - rawApart));
         const float mid = rawMid + midBassBoost * stMidBass;
         const float apart = rawApart - kSideBassMix * stSideBass;
+        float lateL = mid + apart, lateR = mid - apart;
+        if (archMode && freezeKeep > 0.0f) {
+            stFreezeL = Settled(lateL + freezeTiltPole * (stFreezeL - lateL));
+            stFreezeR = Settled(lateR + freezeTiltPole * (stFreezeR - lateR));
+            const float tiltAmt = 0.35f * freezeKeep * static_cast<float>(Clamp(1.0 - lastDesignTreble, 0.25, 0.90));
+            lateL += tiltAmt * (stFreezeL - lateL);
+            lateR += tiltAmt * (stFreezeR - lateR);
+        } else {
+            stFreezeL = lateL;
+            stFreezeR = lateR;
+        }
         const float earlyGainScaled = kEarlyGain * earlyScale;
-        roomLeft = earlyGainScaled * earEarlyL + mid + apart;
-        roomRight = earlyGainScaled * earEarlyR + mid - apart;
+        roomLeft = earlyGainScaled * earEarlyL + lateL;
+        roomRight = earlyGainScaled * earEarlyR + lateR;
 
-        quiet = quiet && Abs(earEarlyL) < 1.1754944e-38f && Abs(earEarlyR) < 1.1754944e-38f && Abs(stOverL) < 1.1754944e-38f
-                      && Abs(stOverR) < 1.1754944e-38f && Abs(stMidLow) < 1.1754944e-38f && Abs(scatSide) < 1.1754944e-38f;
+        quiet = quiet && Abs(earEarlyL) < 1.1754944e-38f && Abs(earEarlyR) < 1.1754944e-38f
+                      && Abs(stEarlyWarmL) < 1.1754944e-38f && Abs(stEarlyWarmR) < 1.1754944e-38f
+                      && Abs(stOverL) < 1.1754944e-38f && Abs(stOverR) < 1.1754944e-38f
+                      && Abs(stMidLow) < 1.1754944e-38f && Abs(scatSide) < 1.1754944e-38f;
         quietFor = quiet ? quietFor + 1 : 0;
         if (quietFor >= quietLimit) {
             resting = true;
@@ -637,13 +827,15 @@ public:
             freezeApState.fill(0.0f);
             freezeApA.fill(0.0f);
             freezeApC.fill(1.0f);
+            coupApV.fill(0.0f);
             for (auto& ch : diffuserBuffer)
                 for (auto& b : ch) b.fill(0.0f);
             for (auto& b : earlyCommonBuf)
                 for (auto& sub : b) sub.fill(0.0f);
             for (auto& b : earlySideBuf) b.fill(0.0f);
-        earlySidePreBuf.fill(0.0f);
-            stEarlyL = stEarlyR = stOverL = stOverR = stMidLow = stLateL = stLateR = stMidBass = stSideBass = 0.0f;
+            earlySidePreBuf.fill(0.0f);
+            stEarlyL = stEarlyR = stEarlyWarmL = stEarlyWarmR = stOverL = stOverR = 0.0f;
+            stMidLow = stLateL = stLateR = stMidBass = stSideBass = stFreezeL = stFreezeR = 0.0f;
         }
     }
 
@@ -653,15 +845,15 @@ public:
         directBuffer[1][at] = right;
         directAt = (directAt + 1) & (kDirectSize - 1);
         const bool fading = fade < 1.0f;
-        if (!fading && shapes[1].seat == 0.0) return;
+        if (!fading && shapes[activeShape].seat == 0.0) return;
         float* const ears[2] = { &left, &right };
         for (std::size_t ear = 0; ear < 2; ++ear) {
             const auto heard = [&](const Shape& shape) {
                 return shape.directGain[ear] * directBuffer[ear][(at - static_cast<std::size_t>(shape.directLate[ear])) & (kDirectSize - 1)];
             };
-            float now = heard(shapes[1]);
+            float now = heard(shapes[activeShape]);
             if (fading) {
-                const float before = heard(shapes[0]);
+                const float before = heard(shapes[1u - activeShape]);
                 now = before + fade * (now - before);
             }
             *ears[ear] = now;
@@ -676,7 +868,14 @@ private:
     static constexpr std::uint32_t kFeedbackSigns = 0xA3CA1BE4u;
     static constexpr std::uint32_t kOutputSigns   = 0x1BD803CFu;
 
-    struct Reflection { int left, right; float leftGain, rightGain; std::uint8_t overhead; };
+    static constexpr BuildingSpec kOreganaChurchSpec {
+        14.0, 22.65, 18.0, 2.0, 22.65, 8.65, 22.0, 0.62, 8.0, 19.242, 0.45, 0.90, 0.74, 0.50, 0.22, 1.10
+    };
+    static const BuildingSpec& SpecFor(int arch, bool useArch) {
+        return useArch ? kArchitecturesSpec[static_cast<std::size_t>(arch)] : kOreganaChurchSpec;
+    }
+
+    struct Reflection { int left, right; float leftGain, rightGain, warmth; std::uint8_t overhead; };
     struct Shape {
         double size = 0.0, width = 0.0, seat = 0.0, rateRatio = 1.0;
         int arch = kArchChurch;
@@ -685,6 +884,8 @@ private:
         std::array<int, 2> directLate {};
         std::array<float, 2> directGain { { 1.0f, 1.0f } };
         std::array<std::array<Reflection, kMostReflections>, kSources> reflections {};
+        std::array<int, kSources> wallCount {};
+        std::array<int, kSources> tapCount {};
         int count = 0;
         std::array<float, kLines> length {};
     };
@@ -695,11 +896,29 @@ private:
         double rateRatio = 1.0;
         std::uint32_t placesRev = 0;
     };
-    struct Place { double forward = 0.0, higher = 0.0; };
+    struct Place { double forward = 0.0, higher = 0.0, listenerY = -1.0; };
     enum : std::size_t { kB0, kB1, kA1, kT0, kT1, kTa, kLossTerms };
 
     static float Settled(float x) { return Abs(x) < 1.1754944e-38f ? 0.0f : x; }
     static constexpr int LineCap(std::size_t i) { return (i & 8u) ? kLongCap : kShortCap; }
+#if defined(OREGANA_FOUR)
+    static constexpr UInt4 SignMask4(std::uint32_t bits, std::size_t base) {
+        return UInt4 {
+            ((bits >> (base + 0)) & 1u) ? 0x80000000u : 0u,
+            ((bits >> (base + 1)) & 1u) ? 0x80000000u : 0u,
+            ((bits >> (base + 2)) & 1u) ? 0x80000000u : 0u,
+            ((bits >> (base + 3)) & 1u) ? 0x80000000u : 0u
+        };
+    }
+    static constexpr Float4 FeedbackGain4(std::uint32_t bits, std::size_t base) {
+        return Float4 {
+            ((bits >> (base + 0)) & 1u) ? -kMixGain16 : kMixGain16,
+            ((bits >> (base + 1)) & 1u) ? -kMixGain16 : kMixGain16,
+            ((bits >> (base + 2)) & 1u) ? -kMixGain16 : kMixGain16,
+            ((bits >> (base + 3)) & 1u) ? -kMixGain16 : kMixGain16
+        };
+    }
+#endif
     float* LinePtr(std::size_t i) {
         if (i < kBoxLines) return (i & 8u) ? naveLong[i & 7u].data() : naveShort[i & 7u].data();
         return (i & 8u) ? tranLong[i & 7u].data() : tranShort[i & 7u].data();
@@ -716,7 +935,7 @@ private:
     }
 
     void Build(Shape& shape, const Asked& to) const {
-        const BuildingSpec& spec = kArchitecturesSpec[static_cast<std::size_t>(to.arch)];
+        const BuildingSpec& spec = SpecFor(to.arch, to.useArch);
         shape.size = to.size;
         shape.width = to.width;
         shape.seat = to.seat;
@@ -725,19 +944,35 @@ private:
         shape.rateRatio = to.rateRatio;
         shape.placesRev = to.placesRev;
 
-        const double baseAhead = to.useArch ? (0.78 * spec.naveLong - spec.fromWall) : kToListener;
-        const double ahead = Max(1.0, baseAhead - places[0].forward);
+        const double baseAhead = (to.useArch && places[0].listenerY >= 0.0)
+                                     ? Abs(places[0].listenerY - spec.fromWall)
+                                     : kToListener;
+        const double ahead = (to.useArch && places[0].listenerY >= 0.0)
+                                 ? Max(1.0, Abs(places[0].listenerY - (spec.fromWall + places[0].forward)))
+                                 : Max(1.0, baseAhead - places[0].forward);
         const double top = Max(0.3, (spec.loftHeight - 1.2) + places[0].higher);
         const double hSpan = kHeadSamples * to.rateRatio;
-        const double far = to.width * Abs(to.seat) / std::sqrt(to.seat * to.seat + ahead * ahead + top * top);
+        const double far = to.width * Abs(to.seat) / Sqrt(to.seat * to.seat + ahead * ahead + top * top);
         const std::size_t farEar = to.seat > 0.0 ? 1 : 0;
         shape.directLate = {};
         shape.directGain = { { 1.0f, 1.0f } };
         shape.directLate[farEar] = static_cast<int>(hSpan * far + 0.5);
         shape.directGain[farEar] = static_cast<float>(1.0 - far);
 
-        for (std::size_t source = 0; source < kSources; ++source)
-            BuildSource(shape.reflections[source], shape.count, places[source], to, spec);
+        for (std::size_t source = 0; source < kSources; ++source) {
+            BuildSource(shape.reflections[source], shape.tapCount[source], places[source], to, spec);
+            std::array<Reflection, kMostReflections> overTmp {};
+            int wCount = 0, oCount = 0;
+            for (int k = 0; k < shape.tapCount[source]; ++k) {
+                const Reflection& r = shape.reflections[source][static_cast<std::size_t>(k)];
+                if (r.overhead) overTmp[static_cast<std::size_t>(oCount++)] = r;
+                else shape.reflections[source][static_cast<std::size_t>(wCount++)] = r;
+            }
+            for (int k = 0; k < oCount; ++k)
+                shape.reflections[source][static_cast<std::size_t>(wCount + k)] = overTmp[static_cast<std::size_t>(k)];
+            shape.wallCount[source] = wCount;
+            shape.count = shape.tapCount[source];
+        }
         const double lineScale = LineScale(to.size) * to.rateRatio;
         for (std::size_t i = 0; i < kLines; ++i) shape.length[i] = static_cast<float>(lineScale * kLineSamples[i]);
     }
@@ -747,84 +982,201 @@ private:
         count = 0;
         const double sr = kPipeRate * asked.rateRatio;
         const double hSpan = kHeadSamples * asked.rateRatio;
-        const double listenerY = asked.useArch ? (0.78 * spec.naveLong) : (kFromWall + kToListener);
-        const double srcY = Max(0.5, spec.fromWall + place.forward);
-        const double srcZ = Max(1.3, spec.loftHeight + place.higher);
         const double earZ = 1.2;
-        const double ahead = Max(1.0, listenerY - srcY);
+        const double srcZ = Max(1.3, spec.loftHeight + place.higher);
         const double top = srcZ - earZ;
-        const double direct = std::sqrt(asked.seat * asked.seat + ahead * ahead + top * top);
 
-        const struct Vert { double rise; int order; double factor; double lift; std::uint8_t overhead; } verts[5] = {
-            { srcZ - earZ,                    0, 1.0,                               1.0, 0 },
-            { srcZ + earZ,                    1, spec.floorFactor,                  1.0, 0 },
-            { 2.0 * spec.naveHigh - srcZ - earZ, 1, spec.vaultFactor,              -1.0, 1 },
-            { 2.0 * spec.naveHigh + srcZ - earZ, 2, spec.floorFactor * spec.vaultFactor,  1.0, 1 },
-            { 2.0 * spec.naveHigh - srcZ + earZ, 2, spec.floorFactor * spec.vaultFactor, -1.0, 0 },
+        if (!asked.useArch) {
+            // Exact OreganaEngine geometry path (preserves EngineTests bit-for-bit).
+            const double listenerY = kFromWall + kToListener;
+            const double srcY = Max(0.5, spec.fromWall + place.forward);
+            const double ahead = Max(1.0, listenerY - srcY);
+            const double direct = std::sqrt(asked.seat * asked.seat + ahead * ahead + top * top);
+
+            const struct Vert { double rise; int order; double factor; std::uint8_t overhead; } verts[5] = {
+                { srcZ - earZ,                       0, 1.0,                                 0 },
+                { srcZ + earZ,                       1, spec.floorFactor,                    0 },
+                { 2.0 * spec.naveHigh - srcZ - earZ, 1, spec.vaultFactor,                    1 },
+                { 2.0 * spec.naveHigh + srcZ - earZ, 2, spec.floorFactor * spec.vaultFactor, 1 },
+                { 2.0 * spec.naveHigh - srcZ + earZ, 2, spec.floorFactor * spec.vaultFactor, 0 },
+            };
+
+            auto push = [&](double across, double along, double rise, double atten, std::uint8_t isOver) {
+                if (count >= kMostReflections) return;
+                const double path = std::sqrt(across * across + along * along + rise * rise);
+                if (path <= direct + 0.05) return;
+                const double samples = (path - direct) * asked.size / kSoundSpeed * sr;
+                const double aside = asked.width * across / path, far = aside < 0.0 ? -aside : aside;
+                const int near = Max(kAhead, static_cast<int>(samples + 0.5));
+                const int late = Max(kAhead, static_cast<int>(samples + hSpan * far + 0.5));
+                if (late >= kEarlySize - kAhead) return;
+                const double level = (spec.refDist + kNearSoft) / (path + kNearSoft) * atten;
+                const auto strong = static_cast<float>(level), weak = static_cast<float>(level * (1.0 - far));
+                reflections[static_cast<std::size_t>(count++)] =
+                    aside < 0.0 ? Reflection { near, late, strong, weak, 0.0f, isOver }
+                                : Reflection { late, near, weak, strong, 0.0f, isOver };
+            };
+
+            for (int side = -2; side <= 2; ++side)
+                for (int behind = 0; behind <= 1; ++behind)
+                    for (const Vert& v : verts) {
+                        const int walls = (side < 0 ? -side : side) + behind, order = walls + v.order;
+                        if (order == 0 || order > kMostOrder) continue;
+                        const double across = spec.naveWide * side - asked.seat;
+                        const double along = ahead + 2.0 * srcY * behind;
+                        push(across, along, v.rise, std::pow(spec.wallFactor, walls) * v.factor, v.overhead);
+                    }
+            for (int side : { -1, 1 }) {
+                const double across = spec.tranWide * side - asked.seat;
+                const double aperture = 0.72;
+                push(across, ahead, srcZ - earZ, aperture * spec.wallFactor, 0);
+                push(across, ahead, srcZ + earZ, aperture * spec.wallFactor * spec.floorFactor, 0);
+                push(across, ahead, 2.0 * spec.crossHigh - srcZ - earZ, aperture * spec.wallFactor * spec.vaultFactor, 1);
+            }
+            push(-asked.seat, ahead, 2.0 * spec.crossHigh - srcZ - earZ, 1.15 * spec.vaultFactor, 1);
+            push(-asked.seat, ahead + 2.0 * srcY, 2.0 * spec.crossHigh - srcZ - earZ, spec.wallFactor * spec.vaultFactor, 1);
+            const double crossY = spec.crossAt * spec.naveLong;
+            const double pierX = 0.5 * spec.naveWide;
+            for (int sx : { -1, 1 }) {
+                for (int sy : { -1, 1 }) {
+                    const double px = sx * pierX, py = crossY + sy * 0.5 * spec.tranLong;
+                    const double d1 = std::hypot(px, py - srcY);
+                    const double d2 = std::hypot(asked.seat - px, listenerY - py);
+                    const double totalHoriz = d1 + d2;
+                    const double bearingAcross = (px - asked.seat) * (totalHoriz / Max(d2, 0.5));
+                    const double pierAtten = 0.35 * spec.wallFactor;
+                    push(bearingAcross, std::sqrt(Max(1.0, totalHoriz * totalHoriz - bearingAcross * bearingAcross)),
+                         srcZ - earZ, pierAtten, 0);
+                }
+            }
+            return;
+        }
+
+        // Churech golden-ratio cruciform geometry with East Chancel choir -> Seated Nave Pews.
+        const double listenerY = place.listenerY >= 0.0 ? place.listenerY : (0.45 * spec.naveLong);
+        const double srcY = Clamp(spec.fromWall + place.forward, 0.5, spec.naveLong - 0.5);
+        const double ahead = Max(1.0, Abs(listenerY - srcY));
+        const double direct = std::sqrt(asked.seat * asked.seat + ahead * ahead + top * top);
+        const double crossY = spec.crossAt * spec.naveLong;
+        const double crossMinY = crossY - 0.5 * spec.tranLong;
+        const double crossMaxY = crossY + 0.5 * spec.tranLong;
+
+        // Slight architectural asymmetry (+/- 0.35..0.55 m) breaks L=R collapse at seat=0 while
+        // keeping width=0 bit-exact mono (aside=0 -> near==late, strong==weak).
+        const double asymNaveL = 0.5 * spec.naveWide + 0.35;
+        const double asymNaveR = 0.5 * spec.naveWide + 0.45;
+        const double asymTranL = 0.5 * spec.tranWide + 0.45;
+        const double asymTranR = 0.5 * spec.tranWide + 0.55;
+
+        const struct ArchVert { double rise; int order; double factor; double baseWarmth; std::uint8_t overhead; } verts[5] = {
+            { srcZ - earZ,                       0, 1.0,                                 0.00, 0 },
+            { srcZ + earZ,                       1, spec.floorFactor,                    0.46, 0 },
+            { 2.0 * spec.naveHigh - srcZ - earZ, 1, spec.vaultFactor,                    0.12, 1 },
+            { 2.0 * spec.naveHigh + srcZ - earZ, 2, spec.floorFactor * spec.vaultFactor, 0.34, 1 },
+            { 2.0 * spec.naveHigh - srcZ + earZ, 2, spec.floorFactor * spec.vaultFactor, 0.36, 0 },
         };
 
-        auto push = [&](double across, double along, double rise, double atten, std::uint8_t isOver) {
+        auto pushArch = [&](double across, double along, double rise, double atten, std::uint8_t isOver, double warmth) {
             if (count >= kMostReflections) return;
             const double path = std::sqrt(across * across + along * along + rise * rise);
             if (path <= direct + 0.05) return;
-            const double earlySizeScale = asked.useArch ? 1.0 : asked.size;
-            const double samples = (path - direct) * earlySizeScale / kSoundSpeed * sr;
+            const double samples = (path - direct) / kSoundSpeed * sr;
             const double aside = asked.width * across / path, far = aside < 0.0 ? -aside : aside;
             const int near = Max(kAhead, static_cast<int>(samples + 0.5));
             const int late = Max(kAhead, static_cast<int>(samples + hSpan * far + 0.5));
             if (late >= kEarlySize - kAhead) return;
             double lateTaper = 1.0;
-            if (asked.useArch) {
-                const double tMs = samples * 1000.0 / sr;
-                if (tMs > 160.0) {
-                    const double u = Clamp((tMs - 160.0) / 140.0, 0.0, 1.0);
-                    lateTaper = 0.25 + 0.75 * 0.5 * (1.0 + std::cos(kPi * u));
-                }
+            const double tMs = samples * 1000.0 / sr;
+            if (tMs > 160.0) {
+                const double u = Clamp((tMs - 160.0) / 140.0, 0.0, 1.0);
+                lateTaper = 0.25 + 0.75 * 0.5 * (1.0 + std::cos(kPi * u));
             }
-            const double level = (spec.refDist + kNearSoft) / (path + kNearSoft) * atten * lateTaper;
-            const auto strong = static_cast<float>(level), weak = static_cast<float>(level * (1.0 - far));
+            const double level = Min(0.95, (spec.refDist + kNearSoft) / (path + kNearSoft)) * atten * lateTaper;
+            const auto strong = static_cast<float>(level);
+            const auto weak = static_cast<float>(level * (1.0 - 0.65 * far));
+            const float airWarm = static_cast<float>(Clamp(warmth + (path - direct) / 65.0, 0.0, 0.90));
             reflections[static_cast<std::size_t>(count++)] =
-                aside < 0.0 ? Reflection { near, late, strong, weak, isOver } : Reflection { late, near, weak, strong, isOver };
+                aside < 0.0 ? Reflection { near, late, strong, weak, airWarm, isOver }
+                            : Reflection { late, near, weak, strong, airWarm, isOver };
         };
 
-        // Box 1: Main Nave (side walls, west wall behind gallery, pew floor, nave vault).
-        for (int side = -2; side <= 2; ++side)
-            for (int behind = 0; behind <= 1; ++behind)
-                for (const Vert& v : verts) {
-                    const int walls = (side < 0 ? -side : side) + behind, order = walls + v.order;
-                    if (order == 0 || order > kMostOrder) continue;
-                    const double across = spec.naveWide * side - asked.seat;
-                    const double along = ahead + 2.0 * srcY * behind;
-                    push(across, along, v.rise, std::pow(spec.wallFactor, walls) * v.factor, v.overhead);
-                }
+        // Check whether the 1st-order nave vault ray hits inside the open crossing bay.
+        const double tNaveCeil = (spec.naveHigh - srcZ) / Max(1.0, 2.0 * spec.naveHigh - srcZ - earZ);
+        const double yNaveCeil = srcY + tNaveCeil * (listenerY - srcY);
+        const bool naveCeilInCrossing = (yNaveCeil >= crossMinY && yNaveCeil <= crossMaxY);
 
-        // Box 2A: Transept end walls (72% crossing aperture factor).
-        for (int side : { -1, 1 }) {
-            const double across = spec.tranWide * side - asked.seat;
-            const double aperture = 0.72;
-            push(across, ahead, srcZ - earZ, aperture * spec.wallFactor, 0);
-            push(across, ahead, srcZ + earZ, aperture * spec.wallFactor * spec.floorFactor, 0);
-            push(across, ahead, 2.0 * spec.crossHigh - srcZ - earZ, aperture * spec.wallFactor * spec.vaultFactor, 1);
+        // Box 1: Main Nave (side walls gated outside crossing, west wall + east/apse wall, pew floor, nave vault).
+        for (int end : { -1, 0, 1 }) {
+            const int maxSide = (end == 0) ? 2 : 1;
+            for (int side = -maxSide; side <= maxSide; ++side) {
+                const double imgX = (side == 0) ? 0.0
+                                  : (side == -1) ? (-2.0 * asymNaveL)
+                                  : (side == 1)  ? (2.0 * asymNaveR)
+                                  : (side < 0 ? -2.0 * (asymNaveL + asymNaveR) : 2.0 * (asymNaveL + asymNaveR));
+                const double across = imgX - asked.seat;
+                const double along = (end == 0) ? ahead
+                                   : (end < 0)  ? (listenerY + srcY)
+                                                : Max(1.0, 2.0 * spec.naveLong - srcY - listenerY);
+                double wallGate = 1.0;
+                if (end == 0 && (side == -1 || side == 1)) {
+                    const double tWall = (side < 0 ? asymNaveL : asymNaveR) / Max(0.5, Abs(across));
+                    const double yWall = srcY + tWall * (listenerY - srcY);
+                    if (yWall >= crossMinY && yWall <= crossMaxY) wallGate = 0.35;
+                }
+                for (const ArchVert& v : verts) {
+                    if (end == 0 && side == 0 && v.order == 1 && v.overhead == 1 && naveCeilInCrossing) continue;
+                    const int walls = (side < 0 ? -side : side) + (end < 0 ? -end : end);
+                    const int order = walls + v.order;
+                    if (order == 0 || order > kMostOrder) continue;
+                    const double warm = v.baseWarmth + 0.14 * walls;
+                    pushArch(across, along, v.rise, wallGate * std::pow(spec.wallFactor, walls) * v.factor, v.overhead, warm);
+                }
+            }
         }
 
-        // Box 2B: Taller Crossing Lantern Vault overhead return ("from the top" canopy).
-        push(-asked.seat, ahead, 2.0 * spec.crossHigh - srcZ - earZ, 1.15 * spec.vaultFactor, 1);
-        push(-asked.seat, ahead + 2.0 * srcY, 2.0 * spec.crossHigh - srcZ - earZ,
-             spec.wallFactor * spec.vaultFactor, 1);
+        // Box 2A: Transept end walls (using naveHigh ceiling, gated through crossing bay) + transept y-side corners.
+        for (int side : { -1, 1 }) {
+            const double halfSpan = (side < 0 ? asymTranL : asymTranR);
+            const double across = (side < 0 ? -2.0 * asymTranL : 2.0 * asymTranR) - asked.seat;
+            const double tBounce = halfSpan / Max(0.5, Abs(across));
+            const double yBounce = srcY + tBounce * (listenerY - srcY);
+            const double aperture = 0.72;
+            if (yBounce >= crossMinY && yBounce <= crossMaxY) {
+                pushArch(across, ahead, srcZ - earZ, aperture * spec.wallFactor, 0, 0.14);
+                pushArch(across, ahead, srcZ + earZ, aperture * spec.wallFactor * spec.floorFactor, 0, 0.56);
+                pushArch(across, ahead, 2.0 * spec.naveHigh - srcZ - earZ, aperture * spec.wallFactor * spec.vaultFactor, 1, 0.25);
+            }
+            if (yBounce >= crossMinY - 2.0 && yBounce <= crossMaxY + 2.0) {
+                for (double wallY : { crossMinY, crossMaxY }) {
+                    const double imgY = 2.0 * wallY - srcY;
+                    const double alongCorner = Abs(listenerY - imgY);
+                    pushArch(across, alongCorner, srcZ - earZ, aperture * spec.wallFactor * spec.wallFactor, 0, 0.28);
+                }
+            }
+        }
 
-        // Box 2C: Four crossing stone piers (adds natural column/statue scatter density in 15-60 ms).
-        const double crossY = spec.crossAt * spec.naveLong;
-        const double pierX = 0.5 * spec.naveWide;
+        // Box 2B: Taller Crossing Lantern Vault overhead return (replaces nave vault inside crossing bay).
+        const double crossRise = 2.0 * spec.crossHigh - srcZ - earZ;
+        const double tLantern = (spec.crossHigh - srcZ) / Max(1.0, crossRise);
+        const double yLantern = srcY + tLantern * (listenerY - srcY);
+        if (yLantern >= crossMinY && yLantern <= crossMaxY) {
+            pushArch(-asked.seat, ahead, crossRise, 1.15 * spec.vaultFactor, 1, 0.14);
+            pushArch(-asked.seat, ahead, 2.0 * spec.crossHigh + srcZ - earZ, spec.floorFactor * spec.vaultFactor, 1, 0.36);
+        }
+
+        // Box 2C: Four crossing stone piers (natural column/statue scatter density).
         for (int sx : { -1, 1 }) {
+            const double px = sx * 0.5 * spec.naveWide + (sx < 0 ? -0.20 : 0.25);
             for (int sy : { -1, 1 }) {
-                const double px = sx * pierX, py = crossY + sy * 0.5 * spec.tranLong;
+                const double py = crossY + sy * 0.5 * spec.tranLong;
                 const double d1 = std::hypot(px, py - srcY);
                 const double d2 = std::hypot(asked.seat - px, listenerY - py);
                 const double totalHoriz = d1 + d2;
-                const double bearingAcross = (px - asked.seat) * (totalHoriz / Max(d2, 0.5));
-                const double pierAtten = 0.35 * spec.wallFactor;
-                push(bearingAcross, std::sqrt(Max(1.0, totalHoriz * totalHoriz - bearingAcross * bearingAcross)),
-                     srcZ - earZ, pierAtten, 0);
+                const double rawBearing = (px - asked.seat) * (totalHoriz / Max(d2, 0.5));
+                const double bearingAcross = Clamp(rawBearing, -0.99 * totalHoriz, 0.99 * totalHoriz);
+                const double pierAlong = std::sqrt(Max(1.0, totalHoriz * totalHoriz - bearingAcross * bearingAcross));
+                const double pierAtten = 0.55 * spec.wallFactor;
+                pushArch(bearingAcross, pierAlong, srcZ - earZ, pierAtten, 0, 0.22);
             }
         }
     }
@@ -849,10 +1201,12 @@ private:
     }
     static void Keep(std::array<float, kLines>& to, std::size_t i, Float4 lanes) { __builtin_memcpy(to.data() + i, &lanes, sizeof lanes); }
 
-    Float4 Lines(std::size_t i, Float4 drifted, const std::array<float, kLines>& length, float freezeKeep) const {
-        const int cap = LineCap(i);
-        const int wAt = write & (cap - 1);
-        const bool filled = cap == kShortCap ? shortFilled : longFilled;
+    template <typename TagFilled, typename TagCubic>
+    NAVE_FORCE_INLINE Float4 LinesGroup(std::size_t g, Float4 drifted, const std::array<float, kLines>& length, float freezeKeep) const {
+        const std::size_t i = g << 2;
+        const int cap = (g & 2u) ? kLongCap : kShortCap;
+        const int mask = cap - 1;
+        const int wAt = write & mask;
         const Float4 len = Lanes(length, i);
         Float4 read;
         if (freezeKeep <= 0.0f) {
@@ -866,19 +1220,57 @@ private:
         read += Where(read < Four(0.0f), Four(static_cast<float>(cap)));
         const Int4 at = Truncated(read);
         const Float4 between = read - ToFloat(at);
-        const Int4 first = at & (cap - 1);
+        const Int4 first = at & mask;
         std::int32_t from[4];
         __builtin_memcpy(from, &first, sizeof from);
+        const std::size_t laneOff = (g & 1u) << 2;
+        const auto& sArr = (g < 4) ? naveShort : tranShort;
+        const auto& lArr = (g < 4) ? naveLong : tranLong;
+
+        if constexpr (TagFilled::value && TagCubic::value) {
+            const Int4 prevIdx = (at - 1) & mask;
+            const Int4 next2Idx = (at + 2) & mask;
+            std::int32_t pFrom[4], n2From[4];
+            __builtin_memcpy(pFrom, &prevIdx, sizeof pFrom);
+            __builtin_memcpy(n2From, &next2Idx, sizeof n2From);
+            float ym1A[4], y0A[4], y1A[4], y2A[4];
+#if defined(__clang__)
+#pragma unroll
+#endif
+            for (std::size_t lane = 0; lane < 4; ++lane) {
+                const float* const buffer = (g & 2u) ? lArr[laneOff + lane].data() : sArr[laneOff + lane].data();
+                ym1A[lane] = buffer[pFrom[lane]];
+                y0A[lane]  = buffer[from[lane]];
+                y1A[lane]  = buffer[from[lane] + 1];
+                y2A[lane]  = buffer[n2From[lane]];
+            }
+            Float4 ym1, y0, y1, y2;
+            __builtin_memcpy(&ym1, ym1A, sizeof ym1);
+            __builtin_memcpy(&y0,  y0A,  sizeof y0);
+            __builtin_memcpy(&y1,  y1A,  sizeof y1);
+            __builtin_memcpy(&y2,  y2A,  sizeof y2);
+            const Float4 c1 = Four(0.5f) * (y1 - ym1);
+            const Float4 c2 = ym1 - Four(2.5f) * y0 + Four(2.0f) * y1 - Four(0.5f) * y2;
+            const Float4 c3 = Four(0.5f) * (y2 - ym1) + Four(1.5f) * (y0 - y1);
+            return y0 + between * (c1 + between * (c2 + between * c3));
+        }
+
         float stored[8];
+#if defined(__clang__)
+#pragma unroll
+#endif
         for (std::size_t lane = 0; lane < 4; ++lane) {
-            const float* const buffer = LinePtr(i + lane);
+            const float* const buffer = (g & 2u) ? lArr[laneOff + lane].data() : sArr[laneOff + lane].data();
             stored[lane] = buffer[from[lane]];
             stored[lane + 4] = buffer[from[lane] + 1];
         }
-        if (!filled) {
-            for (int lane = 0; lane < 4; ++lane) {
-                if (from[lane] >= wAt) stored[lane] = 0.0f;
-                if (((from[lane] + 1) & (cap - 1)) >= wAt) stored[lane + 4] = 0.0f;
+        if constexpr (!TagFilled::value) {
+            const bool filled = (g & 2u) ? longFilled : shortFilled;
+            if (!filled) {
+                for (int lane = 0; lane < 4; ++lane) {
+                    if (from[lane] >= wAt) stored[lane] = 0.0f;
+                    if (((from[lane] + 1) & mask) >= wAt) stored[lane + 4] = 0.0f;
+                }
             }
         }
         Float4 older, newer;
@@ -888,9 +1280,10 @@ private:
     }
 #endif
 
-    float Line(std::size_t i, float length, float freezeKeep) const {
+    float Line(std::size_t i, float length, float freezeKeep, bool cubic) const {
         const int cap = LineCap(i);
-        const int wAt = write & (cap - 1);
+        const int mask = cap - 1;
+        const int wAt = write & mask;
         const bool filled = cap == kShortCap ? shortFilled : longFilled;
         float read;
         if (freezeKeep <= 0.0f) {
@@ -904,58 +1297,114 @@ private:
         const int at = static_cast<int>(read);
         const float between = read - static_cast<float>(at);
         const float* const buffer = LinePtr(i);
-        const auto first = static_cast<std::size_t>(at & (cap - 1));
+        const auto first = static_cast<std::size_t>(at & mask);
+        if (filled && cubic) {
+            const float ym1 = buffer[(at - 1) & mask];
+            const float y0  = buffer[first];
+            const float y1  = buffer[first + 1];
+            const float y2  = buffer[(at + 2) & mask];
+            const float c1 = 0.5f * (y1 - ym1);
+            const float c2 = ym1 - 2.5f * y0 + 2.0f * y1 - 0.5f * y2;
+            const float c3 = 0.5f * (y2 - ym1) + 1.5f * (y0 - y1);
+            return y0 + between * (c1 + between * (c2 + between * c3));
+        }
         const float older = filled || static_cast<int>(first) < wAt ? buffer[first] : 0.0f;
-        const float newer = filled || ((at + 1) & (cap - 1)) < wAt ? buffer[first + 1] : 0.0f;
+        const float newer = filled || ((at + 1) & mask) < wAt ? buffer[first + 1] : 0.0f;
         return older + between * (newer - older);
     }
 
     void Reflect(const Shape& shape, std::array<std::array<float, kAhead>, 2>& walls,
+                 std::array<std::array<float, kAhead>, 2>& wallsWarm,
                  std::array<std::array<float, kAhead>, 2>& over) const {
 #if defined(OREGANA_FOUR)
         Float4 l0 = Four(0.0f), l1 = Four(0.0f), l2 = Four(0.0f), l3 = Four(0.0f);
         Float4 r0 = Four(0.0f), r1 = Four(0.0f), r2 = Four(0.0f), r3 = Four(0.0f);
+        Float4 wl0 = Four(0.0f), wl1 = Four(0.0f), wl2 = Four(0.0f), wl3 = Four(0.0f);
+        Float4 wr0 = Four(0.0f), wr1 = Four(0.0f), wr2 = Four(0.0f), wr3 = Four(0.0f);
         Float4 ol0 = Four(0.0f), ol1 = Four(0.0f), ol2 = Four(0.0f), ol3 = Four(0.0f);
         Float4 or0 = Four(0.0f), or1 = Four(0.0f), or2 = Four(0.0f), or3 = Four(0.0f);
+        const bool splitWarm = shape.useArch;
         for (std::size_t source = 0; source < kSources; ++source) {
+            const int wEnd = shape.wallCount[source];
+            const int tEnd = shape.tapCount[source];
+            const Reflection* const taps = shape.reflections[source].data();
             if (earlyQuiet[source] < kEarlySize) {
                 const float* const buffer = earlyBuffer[source].data();
-                for (int i = 0; i < shape.count; ++i) {
-                    const Reflection& r = shape.reflections[source][static_cast<std::size_t>(i)];
+                if (splitWarm) {
+                    for (int i = 0; i < wEnd; ++i) {
+                        const Reflection& r = taps[i];
+                        const float* const fl = buffer + ((write - r.left) & (kEarlySize - 1));
+                        const float* const fr = buffer + ((write - r.right) & (kEarlySize - 1));
+                        const float w = r.warmth, b = 1.0f - w;
+                        const float bl = b * r.leftGain, br = b * r.rightGain;
+                        const float wl = w * r.leftGain, wr = w * r.rightGain;
+                        const Float4 x0 = Load4(fl), x1 = Load4(fl + 4), x2 = Load4(fl + 8), x3 = Load4(fl + 12);
+                        const Float4 y0 = Load4(fr), y1 = Load4(fr + 4), y2 = Load4(fr + 8), y3 = Load4(fr + 12);
+                        l0 += bl * x0;  l1 += bl * x1;  l2 += bl * x2;  l3 += bl * x3;
+                        r0 += br * y0;  r1 += br * y1;  r2 += br * y2;  r3 += br * y3;
+                        wl0 += wl * x0; wl1 += wl * x1; wl2 += wl * x2; wl3 += wl * x3;
+                        wr0 += wr * y0; wr1 += wr * y1; wr2 += wr * y2; wr3 += wr * y3;
+                    }
+                } else {
+                    for (int i = 0; i < wEnd; ++i) {
+                        const Reflection& r = taps[i];
+                        const float* const fl = buffer + ((write - r.left) & (kEarlySize - 1));
+                        const float* const fr = buffer + ((write - r.right) & (kEarlySize - 1));
+                        l0 += r.leftGain * Load4(fl);   l1 += r.leftGain * Load4(fl + 4);
+                        l2 += r.leftGain * Load4(fl + 8); l3 += r.leftGain * Load4(fl + 12);
+                        r0 += r.rightGain * Load4(fr);  r1 += r.rightGain * Load4(fr + 4);
+                        r2 += r.rightGain * Load4(fr + 8); r3 += r.rightGain * Load4(fr + 12);
+                    }
+                }
+                for (int i = wEnd; i < tEnd; ++i) {
+                    const Reflection& r = taps[i];
                     const float* const fl = buffer + ((write - r.left) & (kEarlySize - 1));
                     const float* const fr = buffer + ((write - r.right) & (kEarlySize - 1));
-                    if (r.overhead) {
-                        ol0 += r.leftGain * Load4(fl);      ol1 += r.leftGain * Load4(fl + 4);
-                        ol2 += r.leftGain * Load4(fl + 8);  ol3 += r.leftGain * Load4(fl + 12);
-                        or0 += r.rightGain * Load4(fr);     or1 += r.rightGain * Load4(fr + 4);
-                        or2 += r.rightGain * Load4(fr + 8); or3 += r.rightGain * Load4(fr + 12);
-                    } else {
-                        l0 += r.leftGain * Load4(fl);       l1 += r.leftGain * Load4(fl + 4);
-                        l2 += r.leftGain * Load4(fl + 8);   l3 += r.leftGain * Load4(fl + 12);
-                        r0 += r.rightGain * Load4(fr);      r1 += r.rightGain * Load4(fr + 4);
-                        r2 += r.rightGain * Load4(fr + 8);  r3 += r.rightGain * Load4(fr + 12);
-                    }
+                    ol0 += r.leftGain * Load4(fl);      ol1 += r.leftGain * Load4(fl + 4);
+                    ol2 += r.leftGain * Load4(fl + 8);  ol3 += r.leftGain * Load4(fl + 12);
+                    or0 += r.rightGain * Load4(fr);     or1 += r.rightGain * Load4(fr + 4);
+                    or2 += r.rightGain * Load4(fr + 8); or3 += r.rightGain * Load4(fr + 12);
                 }
             }
             if (earlyDiffQuiet[source] < kEarlySize) {
                 const float* const dbuf = earlyDiffBuffer[source].data();
                 const float sideScale = static_cast<float>(0.65 * shape.width);
-                for (int i = 0; i < shape.count; ++i) {
-                    const Reflection& r = shape.reflections[source][static_cast<std::size_t>(i)];
+                if (splitWarm) {
+                    for (int i = 0; i < wEnd; ++i) {
+                        const Reflection& r = taps[i];
+                        const float* const fl = dbuf + ((write - r.left) & (kEarlySize - 1));
+                        const float* const fr = dbuf + ((write - r.right) & (kEarlySize - 1));
+                        const float w = r.warmth, b = 1.0f - w;
+                        const float gl = sideScale * r.leftGain, gr = -sideScale * r.rightGain;
+                        const float bl = b * gl, br = b * gr, wl = w * gl, wr = w * gr;
+                        const Float4 x0 = Load4(fl), x1 = Load4(fl + 4), x2 = Load4(fl + 8), x3 = Load4(fl + 12);
+                        const Float4 y0 = Load4(fr), y1 = Load4(fr + 4), y2 = Load4(fr + 8), y3 = Load4(fr + 12);
+                        l0 += bl * x0;  l1 += bl * x1;  l2 += bl * x2;  l3 += bl * x3;
+                        r0 += br * y0;  r1 += br * y1;  r2 += br * y2;  r3 += br * y3;
+                        wl0 += wl * x0; wl1 += wl * x1; wl2 += wl * x2; wl3 += wl * x3;
+                        wr0 += wr * y0; wr1 += wr * y1; wr2 += wr * y2; wr3 += wr * y3;
+                    }
+                } else {
+                    for (int i = 0; i < wEnd; ++i) {
+                        const Reflection& r = taps[i];
+                        const float* const fl = dbuf + ((write - r.left) & (kEarlySize - 1));
+                        const float* const fr = dbuf + ((write - r.right) & (kEarlySize - 1));
+                        const float gl = sideScale * r.leftGain, gr = -sideScale * r.rightGain;
+                        l0 += gl * Load4(fl);   l1 += gl * Load4(fl + 4);
+                        l2 += gl * Load4(fl + 8); l3 += gl * Load4(fl + 12);
+                        r0 += gr * Load4(fr);   r1 += gr * Load4(fr + 4);
+                        r2 += gr * Load4(fr + 8); r3 += gr * Load4(fr + 12);
+                    }
+                }
+                for (int i = wEnd; i < tEnd; ++i) {
+                    const Reflection& r = taps[i];
                     const float* const fl = dbuf + ((write - r.left) & (kEarlySize - 1));
                     const float* const fr = dbuf + ((write - r.right) & (kEarlySize - 1));
                     const float gl = sideScale * r.leftGain, gr = -sideScale * r.rightGain;
-                    if (r.overhead) {
-                        ol0 += gl * Load4(fl);     ol1 += gl * Load4(fl + 4);
-                        ol2 += gl * Load4(fl + 8); ol3 += gl * Load4(fl + 12);
-                        or0 += gr * Load4(fr);     or1 += gr * Load4(fr + 4);
-                        or2 += gr * Load4(fr + 8); or3 += gr * Load4(fr + 12);
-                    } else {
-                        l0 += gl * Load4(fl);      l1 += gl * Load4(fl + 4);
-                        l2 += gl * Load4(fl + 8);  l3 += gl * Load4(fl + 12);
-                        r0 += gr * Load4(fr);      r1 += gr * Load4(fr + 4);
-                        r2 += gr * Load4(fr + 8);  r3 += gr * Load4(fr + 12);
-                    }
+                    ol0 += gl * Load4(fl);     ol1 += gl * Load4(fl + 4);
+                    ol2 += gl * Load4(fl + 8); ol3 += gl * Load4(fl + 12);
+                    or0 += gr * Load4(fr);     or1 += gr * Load4(fr + 4);
+                    or2 += gr * Load4(fr + 8); or3 += gr * Load4(fr + 12);
                 }
             }
         }
@@ -963,31 +1412,62 @@ private:
         Store4(walls[0].data() + 8, l2);  Store4(walls[0].data() + 12, l3);
         Store4(walls[1].data(), r0);      Store4(walls[1].data() + 4, r1);
         Store4(walls[1].data() + 8, r2);  Store4(walls[1].data() + 12, r3);
+        Store4(wallsWarm[0].data(), wl0); Store4(wallsWarm[0].data() + 4, wl1);
+        Store4(wallsWarm[0].data() + 8, wl2); Store4(wallsWarm[0].data() + 12, wl3);
+        Store4(wallsWarm[1].data(), wr0); Store4(wallsWarm[1].data() + 4, wr1);
+        Store4(wallsWarm[1].data() + 8, wr2); Store4(wallsWarm[1].data() + 12, wr3);
         Store4(over[0].data(), ol0);      Store4(over[0].data() + 4, ol1);
         Store4(over[0].data() + 8, ol2);  Store4(over[0].data() + 12, ol3);
         Store4(over[1].data(), or0);      Store4(over[1].data() + 4, or1);
         Store4(over[1].data() + 8, or2);  Store4(over[1].data() + 12, or3);
 #else
-        walls[0].fill(0.0f); walls[1].fill(0.0f);
-        over[0].fill(0.0f);  over[1].fill(0.0f);
+        walls[0].fill(0.0f);     walls[1].fill(0.0f);
+        wallsWarm[0].fill(0.0f); wallsWarm[1].fill(0.0f);
+        over[0].fill(0.0f);      over[1].fill(0.0f);
         for (std::size_t source = 0; source < kSources; ++source) {
+            const int wEnd = shape.wallCount[source];
+            const int tEnd = shape.tapCount[source];
+            const Reflection* const taps = shape.reflections[source].data();
             if (earlyQuiet[source] < kEarlySize) {
                 const float* const buffer = earlyBuffer[source].data();
-                for (int i = 0; i < shape.count; ++i) {
-                    const Reflection& r = shape.reflections[source][static_cast<std::size_t>(i)];
-                    auto& target = r.overhead ? over : walls;
-                    Add(target[0].data(), r.leftGain, buffer + ((write - r.left) & (kEarlySize - 1)));
-                    Add(target[1].data(), r.rightGain, buffer + ((write - r.right) & (kEarlySize - 1)));
+                for (int i = 0; i < wEnd; ++i) {
+                    const Reflection& r = taps[i];
+                    const float w = r.warmth, b = 1.0f - w;
+                    const float* const fl = buffer + ((write - r.left) & (kEarlySize - 1));
+                    const float* const fr = buffer + ((write - r.right) & (kEarlySize - 1));
+                    Add(walls[0].data(), b * r.leftGain, fl);
+                    Add(walls[1].data(), b * r.rightGain, fr);
+                    if (w != 0.0f) {
+                        Add(wallsWarm[0].data(), w * r.leftGain, fl);
+                        Add(wallsWarm[1].data(), w * r.rightGain, fr);
+                    }
+                }
+                for (int i = wEnd; i < tEnd; ++i) {
+                    const Reflection& r = taps[i];
+                    Add(over[0].data(), r.leftGain, buffer + ((write - r.left) & (kEarlySize - 1)));
+                    Add(over[1].data(), r.rightGain, buffer + ((write - r.right) & (kEarlySize - 1)));
                 }
             }
             if (earlyDiffQuiet[source] < kEarlySize) {
                 const float* const dbuf = earlyDiffBuffer[source].data();
                 const float sideScale = static_cast<float>(0.65 * shape.width);
-                for (int i = 0; i < shape.count; ++i) {
-                    const Reflection& r = shape.reflections[source][static_cast<std::size_t>(i)];
-                    auto& target = r.overhead ? over : walls;
-                    Add(target[0].data(), sideScale * r.leftGain, dbuf + ((write - r.left) & (kEarlySize - 1)));
-                    Add(target[1].data(), -sideScale * r.rightGain, dbuf + ((write - r.right) & (kEarlySize - 1)));
+                for (int i = 0; i < wEnd; ++i) {
+                    const Reflection& r = taps[i];
+                    const float w = r.warmth, b = 1.0f - w;
+                    const float gl = sideScale * r.leftGain, gr = -sideScale * r.rightGain;
+                    const float* const fl = dbuf + ((write - r.left) & (kEarlySize - 1));
+                    const float* const fr = dbuf + ((write - r.right) & (kEarlySize - 1));
+                    Add(walls[0].data(), b * gl, fl);
+                    Add(walls[1].data(), b * gr, fr);
+                    if (w != 0.0f) {
+                        Add(wallsWarm[0].data(), w * gl, fl);
+                        Add(wallsWarm[1].data(), w * gr, fr);
+                    }
+                }
+                for (int i = wEnd; i < tEnd; ++i) {
+                    const Reflection& r = taps[i];
+                    Add(over[0].data(), sideScale * r.leftGain, dbuf + ((write - r.left) & (kEarlySize - 1)));
+                    Add(over[1].data(), -sideScale * r.rightGain, dbuf + ((write - r.right) & (kEarlySize - 1)));
                 }
             }
         }
@@ -995,8 +1475,35 @@ private:
     }
 
 #if defined(OREGANA_FOUR)
-    // Unscaled 16-point fast Walsh-Hadamard transform on a 4-Float4 block (`start .. start + 3`).
-    static void MixBox(Float4 (&fours)[kLines / 4], std::size_t start) {
+    // Unscaled 16-point fast Walsh-Hadamard transform on a 4-Float4 block (`start .. start + 3`) in pure SIMD.
+    NAVE_FORCE_INLINE static void MixBox(Float4 (&fours)[kLines / 4], std::size_t start) {
+#if defined(__clang__)
+        const Float4 r0 = fours[start + 0], r1 = fours[start + 1], r2 = fours[start + 2], r3 = fours[start + 3];
+        const Float4 t0 = __builtin_shufflevector(r0, r1, 0, 4, 1, 5);
+        const Float4 t1 = __builtin_shufflevector(r2, r3, 0, 4, 1, 5);
+        const Float4 t2 = __builtin_shufflevector(r0, r1, 2, 6, 3, 7);
+        const Float4 t3 = __builtin_shufflevector(r2, r3, 2, 6, 3, 7);
+        const Float4 c0 = __builtin_shufflevector(t0, t1, 0, 1, 4, 5);
+        const Float4 c1 = __builtin_shufflevector(t0, t1, 2, 3, 6, 7);
+        const Float4 c2 = __builtin_shufflevector(t2, t3, 0, 1, 4, 5);
+        const Float4 c3 = __builtin_shufflevector(t2, t3, 2, 3, 6, 7);
+        const Float4 sum0 = c0 + c1, diff0 = c0 - c1;
+        const Float4 sum1 = c2 + c3, diff1 = c2 - c3;
+        const Float4 d0 = sum0 + sum1, d1 = diff0 + diff1, d2 = sum0 - sum1, d3 = diff0 - diff1;
+        const Float4 u0 = __builtin_shufflevector(d0, d1, 0, 4, 1, 5);
+        const Float4 u1 = __builtin_shufflevector(d2, d3, 0, 4, 1, 5);
+        const Float4 u2 = __builtin_shufflevector(d0, d1, 2, 6, 3, 7);
+        const Float4 u3 = __builtin_shufflevector(d2, d3, 2, 6, 3, 7);
+        const Float4 q0 = __builtin_shufflevector(u0, u1, 0, 1, 4, 5);
+        const Float4 q1 = __builtin_shufflevector(u0, u1, 2, 3, 6, 7);
+        const Float4 q2 = __builtin_shufflevector(u2, u3, 0, 1, 4, 5);
+        const Float4 q3 = __builtin_shufflevector(u2, u3, 2, 3, 6, 7);
+        const Float4 a0 = q0 + q1, a1 = q0 - q1, a2 = q2 + q3, a3 = q2 - q3;
+        fours[start + 0] = a0 + a2;
+        fours[start + 1] = a1 + a3;
+        fours[start + 2] = a0 - a2;
+        fours[start + 3] = a1 - a3;
+#else
         for (std::size_t n = start; n < start + 4; ++n) {
             const Float4 p = fours[n];
             const float sum0 = p[0] + p[1], diff0 = p[0] - p[1], sum1 = p[2] + p[3], diff1 = p[2] - p[3];
@@ -1009,6 +1516,7 @@ private:
                     fours[n] = a + b;
                     fours[n + span] = a - b;
                 }
+#endif
     }
 #else
     static void Add(float* sum, float gain, const float* from) {
@@ -1028,6 +1536,9 @@ private:
 
     void Turn() {
         const double apDepth = 0.22 + 0.36 * modDepth;
+        const bool freezeActiveNow = freezeMix > 0.0f;
+        const bool glideLoss = lossStepsLeft > 0;
+        if (glideLoss) --lossStepsLeft;
         double rmsSum = 0.0;
         for (std::size_t i = 0; i < kLines; ++i) {
             const double ai = static_cast<double>(airIn[i]);
@@ -1038,55 +1549,37 @@ private:
             driftCos[i] = c * norm;
             driftSin[i] = s * norm;
             offsetStep[i] = (static_cast<float>(driftPeak * driftSin[i]) - offset[i]) * (1.0f / kTurn);
-            const double apA = static_cast<double>(freezeMix) * apDepth * driftSin[i];
-            const double apC = std::sqrt(Max(0.0, 1.0 - apA * apA));
-            freezeApA[i] = static_cast<float>(apA);
-            freezeApC[i] = static_cast<float>(apC);
-            for (std::size_t term = 0; term < kLossTerms; ++term) loss[term][i] += 0.25f * (wanted[term][i] - loss[term][i]);
+            if (freezeActiveNow) {
+                const double apA = static_cast<double>(freezeMix) * apDepth * driftSin[i];
+                const double apC = oregana::Sqrt(Max(0.0, 1.0 - apA * apA));
+                freezeApA[i] = static_cast<float>(apA);
+                freezeApC[i] = static_cast<float>(apC);
+            }
+            if (glideLoss) {
+                for (std::size_t term = 0; term < kLossTerms; ++term) loss[term][i] += 0.25f * (wanted[term][i] - loss[term][i]);
+            }
         }
         fdnRmsSq = static_cast<float>(rmsSum / static_cast<double>(kLines));
     }
 
-    // Tiered FDN storage: 1.50 MiB total across 32 lines (vs 4.20 MiB flat).
-    std::array<std::array<float, kShortCap + 1>, 8> naveShort {}, tranShort {};
-    std::array<std::array<float, kLongCap + 1>, 8> naveLong {}, tranLong {};
-    std::array<std::array<float, kLines>, kLossTerms> loss {}, wanted {};
-    std::array<float, kLines> airIn {}, airOut {}, shelfOut {}, freezeApState {}, freezeApA {}, freezeApC {}, offset {}, offsetStep {};
-    std::array<double, kLines> driftCos {}, driftSin {}, turnCos {}, turnSin {};
-
-    std::array<std::array<std::array<float, kDiffuserSize>, 4>, 2> diffuserBuffer {};
-    std::array<std::array<std::array<float, kEarlyDiffSize>, 3>, 2> earlyCommonBuf {};
-    std::array<std::array<float, kEarlyDiffSize>, 2> earlySideBuf {};
-    std::array<float, kEarlyDiffSize> earlySidePreBuf {};
-    std::array<std::array<float, kEarlySize + kAhead>, kSources> earlyBuffer {}, earlyDiffBuffer {};
-    std::array<std::array<std::array<float, kAhead>, 2>, 2> reflected {}, overhead {};
-    std::array<int, kSources> earlyQuiet {}, earlyDiffQuiet {};
-    std::array<Place, kSources> places {};
-    std::array<std::array<float, kDirectSize>, 2> directBuffer {};
-    int directAt = 0;
-    std::array<Shape, 2> shapes {};
-    Asked asked {};
-
-    int architecture = kArchChurch;
-    bool useArchScale = false;
-    bool designValid = false, lastDesignUseArch = false;
-    int lastDesignArch = -1;
-    double lastDesignRt60 = 0.0, lastDesignBass = 0.0, lastDesignTreble = 0.0;
-    double lastDesignSize = 0.0, lastDesignMod = -1.0, lastDesignSr = 0.0;
-    std::uint32_t placesRev = 0;
-    double sampleRate = kPipeRate, rateRatio = 1.0, modDepth = 0.25, headSpan = kHeadSamples;
-    float fade = 1.0f, fadeStep = 1.0f / kFadeSamples;
-    float freezeMix = 0.0f, freezeStep = 1.0f / 1920.0f, fdnRmsSq = 0.0f;
-    bool freezeAsked = false, freezeLatched = false;
-    int freezeCaptureCount = 0;
+    // Hot scalar state FIRST so offsets fit in small ARM64/x86 immediate displacements.
     int write = 0, untilTurn = 0, quietFor = 0, quietLimit = kLongCap;
+    int directAt = 0, glidesLeft = 0, lossStepsLeft = 0, freezeCaptureLimit = 7680;
+    std::size_t activeShape = 1;
     bool shortFilled = false, longFilled = false, resting = true;
+    int earlySidePreDelayLag = kEarlySidePreDelay;
+    std::array<int, 3> earlyCommonLag { { 59, 127, 239 } };
+    std::array<int, 2> earlySideLag { { 173, 331 } };
+    std::array<int, 4> diffuserLagL { { 101, 179, 283, 397 } };
+    std::array<int, 4> diffuserLagR { { 109, 193, 293, 419 } };
+    std::array<int, kSources> earlyQuiet {}, earlyDiffQuiet {};
 
-    float earlyPole = 0.0f, latePole = 0.0f, sideBassPole = 0.0f, sideScatPole = 0.0f, overShelfPole = 0.0f;
-    float stEarlyL = 0.0f, stEarlyR = 0.0f, stOverL = 0.0f, stOverR = 0.0f;
-    float stMidLow = 0.0f, stLateL = 0.0f, stLateR = 0.0f, stMidBass = 0.0f, stSideBass = 0.0f;
+    float earlyPole = 0.0f, earlyWarmPole = 0.0f, latePole = 0.0f, sideBassPole = 0.0f;
+    float sideScatPole = 0.0f, overShelfPole = 0.0f, freezeTiltPole = 0.0f, coupApCoeff = 0.0f;
+    float stEarlyL = 0.0f, stEarlyR = 0.0f, stEarlyWarmL = 0.0f, stEarlyWarmR = 0.0f;
+    float stOverL = 0.0f, stOverR = 0.0f, stMidLow = 0.0f, stLateL = 0.0f, stLateR = 0.0f;
+    float stMidBass = 0.0f, stSideBass = 0.0f, stFreezeL = 0.0f, stFreezeR = 0.0f;
     float widthGlide = 1.0f / 480.0f;
-    double lateM0Asked = 0.7071067811865476, lateS0Asked = 0.7071067811865476;
     float lateMid = 0.7071f, lateSide = 0.7071f, lateMidAsked = 0.7071f, lateSideAsked = 0.7071f;
     float lateInWidth = 1.0f, lateInWidthAsked = 1.0f;
     float midBassBoost = 0.0f, midBassBoostAsked = 0.0f;
@@ -1097,12 +1590,42 @@ private:
     float earlyScale = 1.0f, earlyScaleAsked = 1.0f, lateScale = 1.0f, lateScaleAsked = 1.0f;
     float elevation = 0.0f, elevationAsked = 0.0f;
     float coupCos = 1.0f, coupSin = 0.0f, coupCosAsked = 1.0f, coupSinAsked = 0.0f;
+    float naveFeed = 1.08f, tranFeed = 0.90f, naveFeedAsked = 1.08f, tranFeedAsked = 0.90f;
     float driftPeak = static_cast<float>(kDriftSamples);
-    int earlySidePreDelayLag = kEarlySidePreDelay;
-    std::array<int, 3> earlyCommonLag { { 59, 127, 239 } };
-    std::array<int, 2> earlySideLag { { 173, 331 } };
-    std::array<int, 4> diffuserLagL { { 101, 179, 283, 397 } };
-    std::array<int, 4> diffuserLagR { { 109, 193, 293, 419 } };
+    float fade = 1.0f, fadeStep = 1.0f / kFadeSamples;
+    float freezeMix = 0.0f, freezeStep = 1.0f / 1920.0f, fdnRmsSq = 0.0f;
+    bool freezeAsked = false, freezeLatched = false;
+    int freezeCaptureCount = 0;
+
+    std::array<std::array<float, kLines>, kLossTerms> loss {}, wanted {};
+    std::array<float, kLines> airIn {}, airOut {}, shelfOut {}, freezeApState {}, freezeApA {}, freezeApC {};
+    std::array<float, kLines> coupApV {}, offset {}, offsetStep {};
+    std::array<double, kLines> driftCos {}, driftSin {}, turnCos {}, turnSin {};
+
+    std::array<std::array<std::array<float, kAhead>, 2>, 2> reflected {}, reflectedWarm {}, overhead {};
+    std::array<std::array<std::array<float, kEarlyDiffSize>, 3>, 2> earlyCommonBuf {};
+    std::array<std::array<float, kEarlyDiffSize>, 2> earlySideBuf {};
+    std::array<float, kEarlyDiffSize> earlySidePreBuf {};
+    std::array<std::array<std::array<float, kDiffuserSize>, 4>, 2> diffuserBuffer {};
+    std::array<std::array<float, kDirectSize>, 2> directBuffer {};
+
+    double lateM0Asked = 0.7071067811865476, lateS0Asked = 0.7071067811865476;
+    std::array<Place, kSources> places {};
+    std::array<Shape, 2> shapes {};
+    Asked asked {};
+    int architecture = kArchChurch;
+    bool useArchScale = false;
+    bool designValid = false, lastDesignUseArch = false;
+    int lastDesignArch = -1;
+    double lastDesignRt60 = 0.0, lastDesignBass = 0.0, lastDesignTreble = 0.0;
+    double lastDesignSize = 0.0, lastDesignMod = -1.0, lastDesignSr = 0.0;
+    std::uint32_t placesRev = 0;
+    double sampleRate = kPipeRate, rateRatio = 1.0, modDepth = 0.25, headSpan = kHeadSamples;
+
+    // Large delay buffers placed LAST (1.50 MiB FDN + 0.50 MiB early buffers).
+    std::array<std::array<float, kShortCap + 1>, 8> naveShort {}, tranShort {};
+    std::array<std::array<float, kLongCap + 1>, 8> naveLong {}, tranLong {};
+    std::array<std::array<float, kEarlySize + kAhead>, kSources> earlyBuffer {}, earlyDiffBuffer {};
 };
 
 } // namespace oregana

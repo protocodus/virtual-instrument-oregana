@@ -793,6 +793,42 @@ void DcOffsetBlockedInFreeze() {
     Expect(mean < 0.02, "DcOffsetBlocked", "5 Hz pre-blocker stops DC accumulation before Freeze", mean);
 }
 
+void GoldenRatioCruciformAndEastChoir() {
+    constexpr double kPhi = 1.618033988749895;
+    constexpr double kInvPhi = 1.0 / kPhi;
+    constexpr double kPhiSq = kPhi * kPhi;
+    double maxRatioErr = 0.0;
+    for (int i = 0; i < Nave::kArchitectures; ++i) {
+        const auto& s = Nave::kArchitecturesSpec[static_cast<std::size_t>(i)];
+        maxRatioErr = Max(maxRatioErr, Abs(s.crossAt - 0.618));
+        maxRatioErr = Max(maxRatioErr, Abs(s.tranWide / s.naveLong - kInvPhi));
+        if (i < Nave::kArchCathedral) {
+            maxRatioErr = Max(maxRatioErr, Abs(s.naveLong / s.naveWide - kPhiSq));
+            maxRatioErr = Max(maxRatioErr, Abs(s.tranWide / s.naveWide - kPhi));
+        } else {
+            Expect(s.naveLong / s.naveWide > kPhiSq, "CruciformRatio", "Cathedral nave length exceeds phi^2 width", s.naveLong / s.naveWide);
+        }
+        const double nearListenerY = Max(s.fromWall + 2.5, s.crossAt * s.naveLong - 0.5 * s.tranLong - 1.5);
+        const double crossWestEdge = s.crossAt * s.naveLong - 0.5 * s.tranLong;
+        const double srcY = 0.78 * s.naveLong;
+        const double crossEastEdge = s.crossAt * s.naveLong + 0.5 * s.tranLong;
+        Expect(nearListenerY < crossWestEdge && srcY > crossEastEdge, "EastChoir",
+               "front pew sits west of crossing while east choir stands east of crossing, m", srcY - nearListenerY);
+    }
+    Expect(maxRatioErr < 0.005, "GoldenRatio", "all four churches match golden-ratio cruciform proportions, max err", maxRatioErr);
+
+    // Distance 0 (front pews) vs Distance 1 (back pews) shifts early/late energy ratio clearly.
+    Churech::Controls front = Wet(), back = Wet();
+    front.type = back.type = Churech::kCathedral;
+    back.distance = 1.0;
+    const Take tf = Play(front, Click, 0.6), tb = Play(back, Click, 0.6);
+    const double frontEarlyToLateDb = Db(tf.Rms(0.002, 0.070) / (tf.Rms(0.10, 0.50) + 1.0e-30));
+    const double backEarlyToLateDb = Db(tb.Rms(0.002, 0.070) / (tb.Rms(0.10, 0.50) + 1.0e-30));
+    Expect(frontEarlyToLateDb - backEarlyToLateDb > 4.0, "ChoirToPewDistance",
+           "back pews shift early/late balance toward late field vs front pews, dB", frontEarlyToLateDb - backEarlyToLateDb);
+    std::printf("INFO sizeof(Churech)=%zu bytes (%.3f MiB)\n", sizeof(Churech), static_cast<double>(sizeof(Churech)) / 1048576.0);
+}
+
 } // namespace
 
 int main() {
@@ -822,6 +858,7 @@ int main() {
     FreezeArmedOnSilenceCapturesChord();
     FreezeTypeSwitchStaysSteady();
     DcOffsetBlockedInFreeze();
+    GoldenRatioCruciformAndEastChoir();
     std::printf("%s: %d failure(s)\n", failures == 0 ? "CHURECH_PASS" : "CHURECH_FAIL", failures);
     return failures == 0 ? 0 : 1;
 }
