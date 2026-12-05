@@ -55,6 +55,12 @@ and plenty.
 
 ## Version history
 
+### 0.15.6 — 2026-12-05 — reflections from opposing divisions
+
+When divisions at different positions cancel at the stereo output, their
+individual reflections now reach the listener even if the church was silent
+before the note.
+
 ### 0.15.3 — 2026-11-30 — Churech safety limiting on wet only
 
 - **Wet-only safety limiting (`Churech.h`).** Moves the `-0.3 dBFS` stereo-linked peak limiter and `SafetyCeiling` onto the wet signal only and removes the per-channel `-1 dBFS` wet soft clipper (`SoftLimit`), so hot dry signals pass bit-exact and unlimited at every `Mix` while the church return remains bounded under `0 dBFS`.
@@ -932,7 +938,8 @@ it still brings on the whole stop list, a chapel organ's too.
 
 ## Build
 
-CMake 3.22 or newer and a C++20 compiler; the engine itself is C++17.
+Use CMake 3.22 or newer and a C++20 compiler. The engine itself is C++17.
+Fetch the pinned DSP library before building with `git submodule update --init --recursive`.
 
 ```sh
 cmake -S . -B build-dsp -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON
