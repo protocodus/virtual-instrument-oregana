@@ -4,6 +4,7 @@
 
 namespace oregana {
 
-using Nave = protocodus::dsp::reverbs::Church;
+// Oregana runs at 48 kHz. Churech also runs natively at 44.1 kHz.
+using Nave = protocodus::dsp::reverbs::Church48k;
 
 } // namespace oregana
