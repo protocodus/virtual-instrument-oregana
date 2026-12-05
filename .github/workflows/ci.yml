@@ -23,7 +23,6 @@ jobs:
       - uses: actions/checkout@v4
         with:
           submodules: recursive
-          token: ${{ secrets.DSP_SUBMODULES_READ_TOKEN }}
           persist-credentials: false
 
       - name: Install Ninja
@@ -77,7 +76,6 @@ jobs:
       - uses: actions/checkout@v4
         with:
           submodules: recursive
-          token: ${{ secrets.DSP_SUBMODULES_READ_TOKEN }}
           persist-credentials: false
 
       - name: Set up Python for the demo-source check
@@ -99,7 +97,6 @@ jobs:
       - uses: actions/checkout@v4
         with:
           submodules: recursive
-          token: ${{ secrets.DSP_SUBMODULES_READ_TOKEN }}
           persist-credentials: false
 
       - name: Set up Python for the demo-source check
@@ -128,7 +125,6 @@ jobs:
       - uses: actions/checkout@v4
         with:
           submodules: recursive
-          token: ${{ secrets.DSP_SUBMODULES_READ_TOKEN }}
           persist-credentials: false
 
       # Clang's sanitizer and libFuzzer runtimes ship in libclang-rt-18-dev.
