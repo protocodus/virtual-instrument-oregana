@@ -932,7 +932,8 @@ it still brings on the whole stop list, a chapel organ's too.
 
 ## Build
 
-CMake 3.22 or newer and a C++20 compiler; the engine itself is C++17.
+Use CMake 3.22 or newer and a C++20 compiler. The engine itself is C++17.
+Initialize the pinned ProtocodusDSP dependency with `git submodule update --init --recursive`. Local builds need read access to `protocodus/dsp-shared-lib`. In Actions, `DSP_SUBMODULES_READ_TOKEN` needs read-only Contents access to the instrument and library.
 
 ```sh
 cmake -S . -B build-dsp -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON
