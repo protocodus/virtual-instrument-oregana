@@ -25,6 +25,7 @@
 
 #include "DspMath.h"
 #include "Nave.h"
+#include "ProtocodusDSP/Filters/TptStateVariable.h"
 #include "RateBridge.h"
 
 #include <array>
@@ -386,19 +387,18 @@ private:
 
     void Design(Filter& f, float hz) const {
         f.g = static_cast<float>(Tan(kPi * Clamp(static_cast<double>(hz), 10.0, 0.45 * churchRate) / churchRate));
-        f.a1 = 1.0f / (1.0f + f.g * (f.g + f.k));
-        f.a2 = f.g * f.a1;
-        f.a3 = f.g * f.a2;
+        const auto coeffs = protocodus::dsp::filters::TptSvfCoefficients<float>::FromPrewarped(f.g, f.k);
+        f.a1 = coeffs.a1;
+        f.a2 = coeffs.a2;
+        f.a3 = coeffs.a3;
     }
 
     static float Run(const Filter& f, Pass& s, float x, float& high) {
-        const float v3 = x - s.low;
-        const float v1 = f.a1 * s.band + f.a2 * v3;
-        const float v2 = s.low + f.a2 * s.band + f.a3 * v3;
-        s.band = Settled(2.0f * v1 - s.band);
-        s.low = Settled(2.0f * v2 - s.low);
-        high = x - f.k * v1 - v2;
-        return v2;
+        const auto out = protocodus::dsp::filters::TptSvfStep(x, f.a1, f.a2, f.a3, s.band, s.low);
+        s.band = Settled(s.band);
+        s.low = Settled(s.low);
+        high = x - f.k * out.band - out.low;
+        return out.low;
     }
 
     void HostTurn() {

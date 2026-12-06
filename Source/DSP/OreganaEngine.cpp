@@ -371,7 +371,7 @@ Engine::Engine() {
     }
     for (int i = 0; i < kStopCount; ++i)
         sliderStep[static_cast<std::size_t>(i)] = static_cast<float>(kStepSeconds / (kSliderSeconds * (0.7 + 0.6 * Unit(i, kSlider))));
-    output.Prepare(kPipeRate);
+    output.Prepare(kPipeRate, {}, protocodus::kTruePeakLimiter);
     Apply(controls, true);
     Reset();
 }
