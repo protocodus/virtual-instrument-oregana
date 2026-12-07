@@ -11,11 +11,11 @@
 // sessions and patches recall by them.
 
 #include "DspMath.h"
+#include "ProtocodusDSP/Control/ControlCurve.h"
 #include "Stops.h"
 #include "Temperament.h"
 
 #include <array>
-#include <cmath>
 #include <cstddef>
 
 namespace oregana {
@@ -184,6 +184,15 @@ constexpr std::array<ControlInfo, kControlCount> MakeControlInfo() {
     return info;
 }
 
+constexpr protocodus::dsp::control::ControlCurve ToControlCurve(Curve curve) noexcept {
+    switch (curve) {
+    case Curve::kLog: return protocodus::dsp::control::ControlCurve::Log;
+    case Curve::kStepped: return protocodus::dsp::control::ControlCurve::Stepped;
+    case Curve::kLinear:
+    default: return protocodus::dsp::control::ControlCurve::Linear;
+    }
+}
+
 } // namespace detail
 
 inline constexpr std::array<ControlInfo, kControlCount> kControlInfo = detail::MakeControlInfo();
@@ -192,19 +201,13 @@ inline constexpr std::array<ControlInfo, kControlCount> kControlInfo = detail::M
 inline double FromNormalized(int index, double n) {
     const ControlInfo& c = kControlInfo[static_cast<std::size_t>(index)];
     n = n == n ? Clamp(n, 0.0, 1.0) : 0.0;
-    switch (c.curve) {
-    case Curve::kStepped: return std::floor(n * (c.steps - 1) + 0.5);
-    case Curve::kLog: return c.min * std::pow(c.max / c.min, n);
-    case Curve::kLinear: break;
-    }
-    return c.min + (c.max - c.min) * n;
+    return protocodus::dsp::control::FromNormalized(detail::ToControlCurve(c.curve), c.min, c.max, c.steps, n);
 }
 
 inline double ToNormalized(int index, double value) {
     const ControlInfo& c = kControlInfo[static_cast<std::size_t>(index)];
     value = value == value ? Clamp(value, c.min, c.max) : c.initial;
-    if (c.curve == Curve::kLog) return std::log(value / c.min) / std::log(c.max / c.min);
-    return (value - c.min) / (c.max - c.min);
+    return protocodus::dsp::control::ToNormalized(detail::ToControlCurve(c.curve), c.min, c.max, c.steps, value, c.initial);
 }
 
 // Physical values of every control, in Control order.

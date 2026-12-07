@@ -25,6 +25,7 @@
 
 #include "DspMath.h"
 #include "Nave.h"
+#include "ProtocodusDSP/Filters/OnePole.h"
 #include "ProtocodusDSP/Filters/TptStateVariable.h"
 #include "RateBridge.h"
 
@@ -89,7 +90,7 @@ public:
         dryShadowPole = static_cast<float>(Exp(-kTwoPi * 2800.0 / rate));
         limAttack = static_cast<float>(1.0 - Exp(-1.0 / (0.00015 * rate)));
         limRelease = static_cast<float>(1.0 - Exp(-1.0 / (0.070 * rate)));
-        dcPole = static_cast<float>(Exp(-kTwoPi * 10.0 / churchRate));
+        for (auto& dc : dcBlocker) dc.Set(static_cast<double>(churchRate), 10.0);
         roomSet = false;
         Clear();
     }
@@ -202,8 +203,7 @@ public:
         for (auto& ch : preDelay) ch.fill(0.0f);
         delayAt = tailGuard = 0;
         lowState = highState = {};
-        dcPrevIn.fill(0.0f);
-        dcPrevOut.fill(0.0f);
+        for (auto& dc : dcBlocker) dc.Reset();
         dryShadowState.fill(0.0f);
         duckEnv = duckSustain = 0.0f;
         untilHostTurn = 0;
@@ -323,6 +323,12 @@ public:
 
     int ChurchLateSamples() const { return nativeRate ? 0 : bridge.LatencySamples(); }
     int Rate() const { return rate; }
+    bool PreDelayHasSubnormals() const {
+        for (const auto& ch : preDelay)
+            for (float s : ch)
+                if (IsSubnormal(s)) return true;
+        return false;
+    }
 
     // Normalized telemetry getters (0..1) evaluated safely off the per-sample inner loop.
     float MeterOutLeft() const { return LevelToMeter(meterEnv[0]); }
@@ -344,9 +350,10 @@ private:
     static constexpr float kCornerGlide = 0.25f;
     static constexpr float kLimThresh = 0.9660509f;                                  // -0.3 dBFS stereo-linked wet peak limiter
     static constexpr float kHeadroomKnee = 0.995f, kHeadroomCeiling = 0.999f;        // single-sample wet impulse safety guard
+    static constexpr float kButterworthDamping = 1.41421356f;
 
     struct Pass { float low = 0.0f, band = 0.0f; };
-    struct Filter { float g = 0.0f, k = 1.41421356f, a1 = 1.0f, a2 = 0.0f, a3 = 0.0f; };
+    using SvfCoefficients = protocodus::dsp::filters::TptSvfCoefficients<float>;
 
     static float Step(float gap, float most) { return Abs(gap) <= most ? gap : (gap > 0.0f ? most : -most); }
     static float Settled(float x) { return FlushDenormal(x); }
@@ -377,28 +384,17 @@ private:
         highCut = highCutAsked;
         lowCutMix = lowCutMixAsked;
         highCutMix = highCutMixAsked;
-        Design(lowCutFilter, lowCut);
-        Design(highCutFilter, highCut);
+        lowCutFilter = DesignFilter(lowCut);
+        highCutFilter = DesignFilter(highCut);
         duckGain = duckTarget = 1.0f;
         duckSustain = 0.0f;
         hostGlidesLeft = 0;
         churchGlidesLeft = 0;
     }
 
-    void Design(Filter& f, float hz) const {
-        f.g = static_cast<float>(Tan(kPi * Clamp(static_cast<double>(hz), 10.0, 0.45 * churchRate) / churchRate));
-        const auto coeffs = protocodus::dsp::filters::TptSvfCoefficients<float>::FromPrewarped(f.g, f.k);
-        f.a1 = coeffs.a1;
-        f.a2 = coeffs.a2;
-        f.a3 = coeffs.a3;
-    }
-
-    static float Run(const Filter& f, Pass& s, float x, float& high) {
-        const auto out = protocodus::dsp::filters::TptSvfStep(x, f.a1, f.a2, f.a3, s.band, s.low);
-        s.band = Settled(s.band);
-        s.low = Settled(s.low);
-        high = x - f.k * out.band - out.low;
-        return out.low;
+    SvfCoefficients DesignFilter(float hz) const {
+        const float g = static_cast<float>(Tan(kPi * Clamp(static_cast<double>(hz), 10.0, 0.45 * churchRate) / churchRate));
+        return SvfCoefficients::FromPrewarped(g, kButterworthDamping);
     }
 
     void HostTurn() {
@@ -415,12 +411,12 @@ private:
         if (lowCut != lowCutAsked) {
             lowCut *= static_cast<float>(Pow(static_cast<double>(lowCutAsked / lowCut), static_cast<double>(kCornerGlide)));
             if (Abs(lowCut - lowCutAsked) <= 1.0e-3f * lowCutAsked) lowCut = lowCutAsked;
-            Design(lowCutFilter, lowCut);
+            lowCutFilter = DesignFilter(lowCut);
         }
         if (highCut != highCutAsked) {
             highCut *= static_cast<float>(Pow(static_cast<double>(highCutAsked / highCut), static_cast<double>(kCornerGlide)));
             if (Abs(highCut - highCutAsked) <= 1.0e-3f * highCutAsked) highCut = highCutAsked;
-            Design(highCutFilter, highCut);
+            highCutFilter = DesignFilter(highCut);
         }
         if (delayFade >= delayFadeSpan && preDelayAsked != delay) {
             delayBefore = delay;
@@ -448,12 +444,8 @@ private:
             }
             --untilChurchTurn;
 
-            const float cleanL = Settled(inL - dcPrevIn[0] + dcPole * dcPrevOut[0]);
-            const float cleanR = Settled(inR - dcPrevIn[1] + dcPole * dcPrevOut[1]);
-            dcPrevIn[0] = inL;
-            dcPrevOut[0] = cleanL;
-            dcPrevIn[1] = inR;
-            dcPrevOut[1] = cleanR;
+            const float cleanL = Settled(static_cast<float>(dcBlocker[0].Process(static_cast<double>(inL))));
+            const float cleanR = Settled(static_cast<float>(dcBlocker[1].Process(static_cast<double>(inR))));
 
             const auto at = static_cast<std::size_t>(delayAt);
             preDelay[0][at] = cleanL;
@@ -493,20 +485,18 @@ private:
 
             float ears[2] = { roomLeft, roomRight };
             if (lowCutMix > 0.0f) {
-                float high;
-                Run(lowCutFilter, lowState[0], ears[0], high);
-                ears[0] = ears[0] + lowCutMix * (high - ears[0]);
-                Run(lowCutFilter, lowState[1], ears[1], high);
-                ears[1] = ears[1] + lowCutMix * (high - ears[1]);
+                for (std::size_t c = 0; c < 2; ++c) {
+                    const auto out = lowCutFilter.Process(ears[c], lowState[c].band, lowState[c].low, Settled);
+                    ears[c] += lowCutMix * (out.high - ears[c]);
+                }
             } else {
                 lowState = {};
             }
             if (highCutMix > 0.0f) {
-                float high;
-                const float lp0 = Run(highCutFilter, highState[0], ears[0], high);
-                ears[0] = ears[0] + highCutMix * (lp0 - ears[0]);
-                const float lp1 = Run(highCutFilter, highState[1], ears[1], high);
-                ears[1] = ears[1] + highCutMix * (lp1 - ears[1]);
+                for (std::size_t c = 0; c < 2; ++c) {
+                    const auto out = highCutFilter.Process(ears[c], highState[c].band, highState[c].low, Settled);
+                    ears[c] += highCutMix * (out.low - ears[c]);
+                }
             } else {
                 highState = {};
             }
@@ -524,8 +514,7 @@ private:
         nave.Clear();
         for (auto& ch : preDelay) ch.fill(0.0f);
         lowState = highState = {};
-        dcPrevIn.fill(0.0f);
-        dcPrevOut.fill(0.0f);
+        for (auto& dc : dcBlocker) dc.Reset();
         dryShadowState.fill(0.0f);
         limEnv = 0.0f;
         tailGuard = 0;
@@ -543,7 +532,8 @@ private:
     static constexpr int kFadeSpanDefault = Nave::kFadeSamples;
     std::array<float, kPlaces> place {}, placeAsked {};
     std::array<Pass, 2> lowState {}, highState {};
-    Filter lowCutFilter, highCutFilter;
+    SvfCoefficients lowCutFilter { kButterworthDamping, 1.0f, 0.0f, 0.0f };
+    SvfCoefficients highCutFilter { kButterworthDamping, 1.0f, 0.0f, 0.0f };
     float lowCut = 20.0f, highCut = 20000.0f, lowCutAsked = 20.0f, highCutAsked = 20000.0f;
     float lowCutMix = 0.0f, lowCutMixAsked = 0.0f, highCutMix = 0.0f, highCutMixAsked = 0.0f;
     float duckEnv = 0.0f, duckSustain = 0.0f, duckGain = 1.0f, duckTarget = 1.0f, duckAsked = 0.0f;
@@ -556,13 +546,13 @@ private:
     double lastWidth = -1.0, lastSeat = 0.0, lastMod = -1.0, lastEarlyKnob = -1.0, lastDist = -1.0, lastLoft = -1.0;
     float dry = 1.0f, wetGain = 0.0f, dryAsked = 1.0f, wetAsked = 0.0f;
     float hostGlide = 0.0f, churchGlide = 0.0f;
-    float dryShadowPole = 0.0f, dcPole = 0.9993f;
-    std::array<float, 2> dcPrevIn {}, dcPrevOut {};
+    float dryShadowPole = 0.0f;
+    std::array<protocodus::dsp::filters::DcBlocker, 2> dcBlocker {};
     std::array<float, 2> drySeatGain { { 1.0f, 1.0f } }, drySeatGainAsked { { 1.0f, 1.0f } };
     std::array<float, 2> dryShadow { { 0.0f, 0.0f } }, dryShadowAsked { { 0.0f, 0.0f } }, dryShadowState { { 0.0f, 0.0f } };
     std::array<std::array<float, kBlock>, 2> wetBuffer {};
     std::array<std::array<float, kPreDelaySize>, 2> preDelay {};
-    RateBridge<2> bridge;
+    RateBridge<2, 22050> bridge;
     Nave nave;
 };
 

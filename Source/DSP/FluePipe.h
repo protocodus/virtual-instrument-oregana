@@ -50,6 +50,7 @@
 // regulated by measurement (PipeRegulation.h), as a voicer does.
 
 #include "DspMath.h"
+#include "ProtocodusDSP/Filters/DelayLine.h"
 
 #include <cmath>
 #include <cstdint>
@@ -942,9 +943,7 @@ private:
         const float d = bend - static_cast<float>(whole);
         float tap[4];
         Taps(buffer, room, write, length, whole, tap);
-        const float newer = d * (d - 1.0f) * (d - 2.0f) * (-1.0f / 6.0f), here = (d + 1.0f) * (d - 1.0f) * (d - 2.0f) * 0.5f;
-        const float older = (d + 1.0f) * d * (d - 2.0f) * -0.5f, oldest = (d + 1.0f) * d * (d - 1.0f) * (1.0f / 6.0f);
-        return newer * tap[0] + here * tap[1] + older * tap[2] + oldest * tap[3];
+        return protocodus::dsp::filters::InterpolateLagrange3(tap[0], tap[1], tap[2], tap[3], d);
     }
 
 #if defined(OREGANA_FOUR)
@@ -954,10 +953,11 @@ private:
         const Float4 d = bend - ToFloat(whole);
         float tap[4][4];
         for (int l = 0; l < 4; ++l) Taps(buffer[l], room[l], write[l], length[l], whole[l], tap[l]);
-        const Float4 newer = d * (d - 1.0f) * (d - 2.0f) * (-1.0f / 6.0f), here = (d + 1.0f) * (d - 1.0f) * (d - 2.0f) * 0.5f;
-        const Float4 older = (d + 1.0f) * d * (d - 2.0f) * -0.5f, oldest = (d + 1.0f) * d * (d - 1.0f) * (1.0f / 6.0f);
-        return newer * Float4 { tap[0][0], tap[1][0], tap[2][0], tap[3][0] } + here * Float4 { tap[0][1], tap[1][1], tap[2][1], tap[3][1] }
-            + older * Float4 { tap[0][2], tap[1][2], tap[2][2], tap[3][2] } + oldest * Float4 { tap[0][3], tap[1][3], tap[2][3], tap[3][3] };
+        const SimdFloat4 ym1 = SimdFloat4::Of(tap[0][0], tap[1][0], tap[2][0], tap[3][0]);
+        const SimdFloat4 y0 = SimdFloat4::Of(tap[0][1], tap[1][1], tap[2][1], tap[3][1]);
+        const SimdFloat4 y1 = SimdFloat4::Of(tap[0][2], tap[1][2], tap[2][2], tap[3][2]);
+        const SimdFloat4 y2 = SimdFloat4::Of(tap[0][3], tap[1][3], tap[2][3], tap[3][3]);
+        return protocodus::dsp::filters::InterpolateLagrange3(ym1, y0, y1, y2, SimdFloat4 { d }).v;
     }
 #endif
 

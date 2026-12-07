@@ -32,8 +32,6 @@
 
 #include "DspMath.h"
 
-#include <cmath>
-
 namespace oregana {
 
 struct SwellBox {
@@ -52,7 +50,7 @@ struct SwellBox {
     float secondScale = 1.0f / (kWarp + kSqrt2), secondPole = (kSqrt2 - kWarp) / (kWarp + kSqrt2);
 
     // The pedal's place, 0 shut to 1 open.
-    void Set(double pedal) { target = static_cast<float>(std::sin(0.5 * kPi * pedal)); }
+    void Set(double pedal) { target = static_cast<float>(Sin(0.5 * kPi * pedal)); }
     void Reset() {
         open = target;
         Shape();

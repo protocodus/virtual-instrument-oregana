@@ -24,7 +24,6 @@
 #include "DspMath.h"
 
 #include <array>
-#include <cmath>
 #include <cstdint>
 
 namespace oregana {
@@ -67,10 +66,12 @@ public:
         const double tune = 1.0 + 0.1 * NextNoise(random), gain = kind.level * strength * (1.0 + 0.3 * NextNoise(random));
         double longest = 0.0;
         for (int m = 0; m < 2; ++m) {
-            const double w = kTwoPi * kind.hz[m] * tune / kPipeRate, r = std::exp(-1.0 / (kind.seconds[m] * kPipeRate));
-            voice->turn[m] = static_cast<float>(2.0 * r * std::cos(w));
+            const double w = kTwoPi * kind.hz[m] * tune / kPipeRate, r = Exp(-1.0 / (kind.seconds[m] * kPipeRate));
+            double s = 0.0, c = 0.0;
+            SinCos(w, s, c);
+            voice->turn[m] = static_cast<float>(2.0 * r * c);
             voice->loss[m] = static_cast<float>(r * r);
-            voice->now[m] = static_cast<float>(gain * std::sin(w));
+            voice->now[m] = static_cast<float>(gain * s);
             voice->before[m] = 0.0f;
             longest = Max(longest, kind.seconds[m]);
         }

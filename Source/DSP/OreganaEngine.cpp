@@ -2,7 +2,6 @@
 
 #include "PipeRegulation.h"
 
-#include <cmath>
 #include <cstddef>
 #include <initializer_list>
 
@@ -69,7 +68,7 @@ constexpr double kStepSeconds = FluePipe::kTick / kPipeRate;
 // Warmer air is faster: 2.95 cents a degree sharper, every length that much
 // shorter (Cents).
 float StretchFor(double degrees) {
-    return static_cast<float>(std::pow(2.0, -2.95 * degrees / 1200.0) - 1.0);
+    return static_cast<float>(Exp2(-2.95 * degrees / 1200.0) - 1.0);
 }
 
 // Each division's winding (Wind.h): the Pedal's large reservoir is the
@@ -250,7 +249,7 @@ double Sanitized(int index, double value) {
     const ControlInfo& c = kControlInfo[static_cast<std::size_t>(index)];
     if (!(value == value)) return c.initial;
     value = Clamp(value, c.min, c.max);
-    return c.steps > 0 ? std::floor(value + 0.5) : value;
+    return c.steps > 0 ? Floor(value + 0.5) : value;
 }
 
 } // namespace
@@ -281,7 +280,7 @@ Engine::Engine() {
             s.scale = plan.reed ? plan.tongue.scale : plan.flue.scale;
             const double metres = kDivisionMetres[division] + kRowMetres * (rank - kDivisionRank[static_cast<std::size_t>(division)])
                 + kOffRowMetres * Unit(PipePlace(rank, key), kOffRow);
-            s.delay = static_cast<std::uint16_t>(std::lround(metres / kSoundSpeed * kPipeRate));
+            s.delay = static_cast<std::uint16_t>(Lround(metres / kSoundSpeed * kPipeRate));
             const double tuning = kPipeRegulation[index].tuning;
             if (plan.reed) {
                 ReedPipe pipe;
@@ -450,7 +449,7 @@ void Engine::SetMasterTune(double cents) {
     cents = cents == cents ? Clamp(cents, -100.0, 100.0) : 0.0;
     if (cents == masterTuneCents) return;
     masterTuneCents = cents;
-    masterTuneRatio = std::pow(2.0, cents / 1200.0);
+    masterTuneRatio = Exp2(cents / 1200.0);
     ++epoch;
     stale = kPipeCount;
 }
@@ -507,9 +506,9 @@ void Engine::Apply(const Controls& before, bool all) {
     if (changed(kVolume) || changed(kRoom)) {
         // The listener walks down the nave: the organ's own sound gives way
         // to the church's, at one loudness.
-        const double volume = std::pow(10.0, controls[kVolume] / 20.0);
-        dryTarget = static_cast<float>(volume * std::sqrt(1.0 - controls[kRoom]));
-        wetTarget = static_cast<float>(volume * std::sqrt(controls[kRoom]));
+        const double volume = DecibelsToGain(controls[kVolume]);
+        dryTarget = static_cast<float>(volume * Sqrt(1.0 - controls[kRoom]));
+        wetTarget = static_cast<float>(volume * Sqrt(controls[kRoom]));
         apartTarget = static_cast<float>(volume);
     }
     bool mixer = false, soloed = false;
@@ -521,7 +520,7 @@ void Engine::Apply(const Controls& before, bool all) {
     if (mixer)
         for (int d = 0; d < kDivisions; ++d) {
             const bool heard = controls[kMuteHauptwerk + d] < 0.5 && (!soloed || controls[kSoloHauptwerk + d] >= 0.5);
-            levelTarget[static_cast<std::size_t>(d)] = heard ? static_cast<float>(std::pow(10.0, controls[kLevelHauptwerk + d] / 20.0)) : 0.0f;
+            levelTarget[static_cast<std::size_t>(d)] = heard ? static_cast<float>(DecibelsToGain(controls[kLevelHauptwerk + d])) : 0.0f;
         }
     if (registration) Register();
 }
@@ -764,7 +763,7 @@ bool Engine::Take(int index, float given, bool pallet, float moved) {
 // pull of its resonator, which is, is left out.
 double Engine::Cents(const Slot& s) const {
     const auto& temperament = kTemperaments[static_cast<std::size_t>(controls[kTemperament])];
-    double cents = 1200.0 * std::log2((controls[kPitch] * masterTuneRatio) / 440.0) + temperament.cents[static_cast<unsigned>(kFirstNote + s.key) % 12u]
+    double cents = 1200.0 * Log2((controls[kPitch] * masterTuneRatio) / 440.0) + temperament.cents[static_cast<unsigned>(kFirstNote + s.key) % 12u]
         + controls[kTuning] * (s.reed ? 20.0 : 10.0) * Spread(PipePlace(s.rank, s.key), kDrift);
     if (!s.reed) cents += 2.95 * controls[kTemperature];
     return cents;
@@ -774,11 +773,11 @@ double Engine::PipeHz(int rank, int note) const {
     const int key = note - kFirstNote;
     if (rank < 0 || rank >= kRankCount || key < 0 || key >= kDivisionKeys[RankDivision(rank)]) return 0.0;
     const Slot& s = slots[static_cast<std::size_t>(kRankFirst[static_cast<std::size_t>(rank)] + key)];
-    return s.index < 0 ? 0.0 : PlanPipe(rank, key).hz * std::pow(2.0, (Cents(s) + (s.reed ? 0.0 : 2.95 * bendAir)) / 1200.0);
+    return s.index < 0 ? 0.0 : PlanPipe(rank, key).hz * Exp2((Cents(s) + (s.reed ? 0.0 : 2.95 * bendAir)) / 1200.0);
 }
 
 double Engine::TunedHz(const Slot& s) const {
-    return s.baseHz * Max(std::pow(2.0, Cents(s) / 1200.0), kLowestRatio);
+    return s.baseHz * Max(Exp2(Cents(s) / 1200.0), kLowestRatio);
 }
 
 // Makes a pipe as the controls now have it: the builder's plan, the tuner's
@@ -789,7 +788,7 @@ void Engine::Design(int index) {
     const PipeRegulated& regulated = kPipeRegulation[index];
     const int place = PipePlace(s.rank, s.key);
     const double voicing = controls[kVoicing];
-    const double speech = std::pow(2.0, 0.6 * voicing * Spread(place, kSpeech));
+    const double speech = Exp2(0.6 * voicing * Spread(place, kSpeech));
     const double noise = 1.0 + 0.5 * voicing * Spread(place, kNoise);
     const double hz = TunedHz(s);
     if (s.reed) {
@@ -806,7 +805,7 @@ void Engine::Design(int index) {
         pipe.Design(plan.flue, hz, regulated.tuning);
         s.air = static_cast<float>(pipe.air);
     }
-    s.gain = kMaster * static_cast<float>(plan.level * std::pow(10.0, 3.0 * voicing * Spread(place, kLevel) / 20.0)) / regulated.rms;
+    s.gain = kMaster * static_cast<float>(plan.level * DecibelsToGain(3.0 * voicing * Spread(place, kLevel))) / regulated.rms;
     s.epoch = s.airEpoch = epoch;
 }
 
@@ -816,8 +815,10 @@ void Engine::PlaceKeys() {
     for (int d = 0; d < kDivisions; ++d)
         for (int key = 0; key < kDivisionKeys[d]; ++key) {
             const double angle = 0.25 * kPi * (1.0 + 0.7 * widthSet * Stand(d, key));
-            placeLeft[static_cast<std::size_t>(d)][static_cast<std::size_t>(key)] = static_cast<float>(std::cos(angle));
-            placeRight[static_cast<std::size_t>(d)][static_cast<std::size_t>(key)] = static_cast<float>(std::sin(angle));
+            double s = 0.0, c = 0.0;
+            SinCos(angle, s, c);
+            placeLeft[static_cast<std::size_t>(d)][static_cast<std::size_t>(key)] = static_cast<float>(c);
+            placeRight[static_cast<std::size_t>(d)][static_cast<std::size_t>(key)] = static_cast<float>(s);
         }
     for (int index : active) Place(slots[static_cast<std::size_t>(index)]);
 }

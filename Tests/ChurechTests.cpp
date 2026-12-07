@@ -841,6 +841,47 @@ void GoldenRatioCruciformAndEastChoir() {
     std::printf("INFO sizeof(Churech)=%zu bytes (%.3f MiB)\n", sizeof(Churech), static_cast<double>(sizeof(Churech)) / 1048576.0);
 }
 
+void DcBlockerNoSubnormalsAndLowHostRates() {
+    // Feed a burst then 2.5 s of silence through Churech (covering the ~1.4 s window
+    // where a 10 Hz DC blocker decays toward float denormals): preDelay and output
+    // must never contain subnormal samples.
+    auto ch = std::make_unique<Churech>();
+    ch->Prepare(48000);
+    Churech::Controls c = Wet();
+    c.type = Churech::kChapel;
+    c.preDelayMs = 200.0;
+    c.decay = 0.5;
+    ch->Set(c);
+    const int block = 64;
+    std::vector<float> zero(block, 0.0f), burst(block), ol(block), orr(block);
+    std::uint32_t rng = 12345;
+    for (int b = 0; b < 150; ++b) {
+        for (int i = 0; i < block; ++i) burst[static_cast<std::size_t>(i)] = 0.25f * NextNoise(rng);
+        ch->Process(burst.data(), burst.data(), ol.data(), orr.data(), block);
+    }
+    bool anySubnormal = false;
+    for (int b = 0; b < 1875; ++b) {
+        ch->Process(zero.data(), zero.data(), ol.data(), orr.data(), block);
+        if (ch->PreDelayHasSubnormals()) anySubnormal = true;
+        for (int i = 0; i < block; ++i)
+            if (IsSubnormal(ol[static_cast<std::size_t>(i)]) || IsSubnormal(orr[static_cast<std::size_t>(i)])) anySubnormal = true;
+    }
+    Expect(!anySubnormal, "DcBlockerNoSubnormals", "pre-delay and output stay free of float denormals after burst", anySubnormal ? 1.0 : 0.0);
+
+    // Sub-44.1 kHz hosts (22050 and 32000 Hz) resample cleanly at their true host rate.
+    const double refRms = Play(Wet(), Tone, 1.5, 48000).Rms(0.2, 1.5);
+    for (int sr : { 22050, 32000 }) {
+        auto lowCh = std::make_unique<Churech>();
+        lowCh->Prepare(sr);
+        const int expectedLatency = static_cast<int>(64.0 * static_cast<double>(sr) / 48000.0 + 0.5);
+        Expect(lowCh->Rate() == sr && lowCh->ChurchLateSamples() == expectedLatency, "LowHostRates",
+               "Churech reports true rate and resampler latency below 44.1 kHz", lowCh->ChurchLateSamples());
+        const double lowRms = Play(Wet(), Tone, 1.5, sr).Rms(0.2, 1.5);
+        const double diffDb = Db(lowRms / (refRms + 1.0e-30));
+        Expect(Abs(diffDb) < 1.0, "LowHostRates", "wet 220 Hz tone RMS matches 48 kHz within 1 dB", diffDb);
+    }
+}
+
 } // namespace
 
 int main() {
@@ -871,6 +912,7 @@ int main() {
     FreezeTypeSwitchStaysSteady();
     DcOffsetBlockedInFreeze();
     GoldenRatioCruciformAndEastChoir();
+    DcBlockerNoSubnormalsAndLowHostRates();
     std::printf("%s: %d failure(s)\n", failures == 0 ? "CHURECH_PASS" : "CHURECH_FAIL", failures);
     return failures == 0 ? 0 : 1;
 }

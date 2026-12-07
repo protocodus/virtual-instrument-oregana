@@ -25,16 +25,22 @@ using dsp_math::Copysign;
 using dsp_math::Cos;
 using dsp_math::DecibelsToGain;
 using dsp_math::Exp;
+using dsp_math::Exp10;
 using dsp_math::Exp2;
+using dsp_math::Floor;
 using dsp_math::FlushDenormal;
 using dsp_math::GainToDecibels;
 using dsp_math::Hadamard16;
 using dsp_math::Hadamard16Unscaled;
 using dsp_math::Hadamard4;
+using dsp_math::Hypot;
 using dsp_math::IsFinite;
+using dsp_math::IsSubnormal;
 using dsp_math::Log;
+using dsp_math::Log10;
 using dsp_math::Log1p;
 using dsp_math::Log2;
+using dsp_math::Lround;
 using dsp_math::Max;
 using dsp_math::Min;
 using dsp_math::MulAdd;
@@ -50,9 +56,6 @@ using dsp_math::Transpose4x4;
 using dsp_math::kHalfPi;
 using dsp_math::kPi;
 using dsp_math::kTwoPi;
-
-inline double Log10(double x) noexcept { return dsp_math::Log2(x) * 0.30102999566398119521; }
-inline double Exp10(double x) noexcept { return dsp_math::Exp2(x * 3.32192809488736234787); }
 
 // Every pipe runs at this rate whatever the host's: a pipe's tuning and
 // regulation (PipeRegulation.h) are measured from the model at this rate, as a

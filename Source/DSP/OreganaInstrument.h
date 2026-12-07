@@ -32,7 +32,6 @@
 #include "RateBridge.h"
 
 #include <array>
-#include <cmath>
 #include <cstdint>
 
 namespace oregana {

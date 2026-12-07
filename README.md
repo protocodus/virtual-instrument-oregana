@@ -55,6 +55,11 @@ and plenty.
 
 ## Version history
 
+### 0.15.7 — 2026-12-07 — Churech low-rate resampling and symmetric DC blocker
+
+- **Churech (`Churech.h`).** Supports `22.05`–`44.099 kHz` hosts natively through `RateBridge<2, 22050>` (instead of clamping under `44.1 kHz`) and adopts `ProtocodusDSP`'s double-precision symmetric `DcBlocker` (exact unity Nyquist magnitude, flushed at the float boundary before pre-delay).
+- **Shared DSP pin (`ProtocodusDSP` v0.24.0).** Adopts shared `RateBridge`, `ControlCurve`, `TptSvfCoefficients`, `InterpolateLagrange3`, and `FastMath`/`Builtins` across the DSP engine.
+
 ### 0.15.6 — 2026-12-05 — reflections from opposing divisions
 
 When divisions at different positions cancel at the stereo output, their

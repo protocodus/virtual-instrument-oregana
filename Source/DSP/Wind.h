@@ -24,8 +24,6 @@
 
 #include "DspMath.h"
 
-#include <cmath>
-
 namespace oregana {
 
 struct WindSpec {
@@ -89,10 +87,10 @@ struct Tremulant {
     void Design(const WindSpec& spec, double hz, double stepSeconds) {
         trunk.Design(spec, stepSeconds);
         turn = kTwoPi * hz * stepSeconds;
-        start = 1.0 - std::exp(-stepSeconds / 0.25);
+        start = 1.0 - Exp(-stepSeconds / 0.25);
         const double bounce = kTwoPi * spec.bounceHz, w = kTwoPi * kRatedHz;
         const double k1 = bounce / spec.dip, k2 = bounce * spec.dip, damping = k1 * spec.sag;
-        const double answer = k2 * std::hypot(w, damping) / std::hypot(k1 * k2 - w * w, w * damping);
+        const double answer = k2 * Hypot(w, damping) / Hypot(k1 * k2 - w * w, w * damping);
         spill = 1.0 / answer;
     }
     void Reset() {
