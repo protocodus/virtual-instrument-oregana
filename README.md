@@ -55,6 +55,11 @@ and plenty.
 
 ## Version history
 
+### 0.15.8 — 2026-12-07 — Rack-safe SIMD alignment and libm-free pipes
+
+- **Rack-safe 4-lane SIMD alignment (`DspMath.h`).** Retires the raw `vector_size(16)` `Float4`/`Int4`/`UInt4` typedefs in favour of `ProtocodusDSP/Math/Simd.h` (`alignof <= 4` / `<= 8`), preventing unaligned-heap faults under 8-byte Rack allocation.
+- **Audio-thread `<cmath>` removal (`FluePipe.h`, `ReedPipe.h`, `Stops.h`) and `ProtocodusDSP` v0.25.0.** Replaces remaining pipe/rank `<cmath>` calls with `DspMath.h` / `ProtocodusDSP::FastMath` and pins `External/ProtocodusDSP` to `v0.25.0`.
+
 ### 0.15.7 — 2026-12-07 — Churech low-rate resampling and symmetric DC blocker
 
 - **Churech (`Churech.h`).** Supports `22.05`–`44.099 kHz` hosts natively through `RateBridge<2, 22050>` (instead of clamping under `44.1 kHz`) and adopts `ProtocodusDSP`'s double-precision symmetric `DcBlocker` (exact unity Nyquist magnitude, flushed at the float boundary before pre-delay).

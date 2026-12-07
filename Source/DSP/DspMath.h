@@ -19,6 +19,8 @@ using SimdFloat4 = dsp_math::Float4;
 using SimdDouble2 = dsp_math::Double2;
 
 using dsp_math::Abs;
+using dsp_math::Atan;
+using dsp_math::Atan2;
 using dsp_math::CatmullRom;
 using dsp_math::Clamp;
 using dsp_math::Copysign;
@@ -63,39 +65,25 @@ using dsp_math::kTwoPi;
 constexpr double kPipeRate = 48000.0;
 constexpr double kSoundSpeed = 343.0;   // m/s at 20 C
 
-// Four pipes to an instruction (FluePipe.h, ReedPipe.h). The GNU vector types
-// survive the Rack toolchain, which vectorizes nothing by itself, as NEON and
-// SSE2. They are used for locals only: a member of this type would be read
-// with aligned loads the heap does not promise. Each lane does a pipe's own
-// arithmetic in its own order, so four pipes together give the bits of four
-// pipes apart.
-#if (defined(__GNUC__) || defined(__clang__)) && !defined(PROTOCODUSDSP_SCALAR_LANES)
+// Four pipes to an instruction (FluePipe.h, ReedPipe.h), backed by
+// ProtocodusDSP::Math::Simd (packed structs aligned to 4 bytes so Rack's
+// 8-byte heap alignment never faults). Each lane does a pipe's own arithmetic
+// in its own order, so four pipes together give the bits of four pipes apart.
+#if defined(PROTOCODUSDSP_VECTOR_LANES)
 #define OREGANA_FOUR 1
-typedef float Float4 __attribute__((vector_size(16)));
-typedef std::int32_t Int4 __attribute__((vector_size(16)));
-typedef std::uint32_t UInt4 __attribute__((vector_size(16)));
-inline Float4 Four(float x) { return Float4 { x, x, x, x }; }
-inline Float4 ToFloat(Int4 x) { return __builtin_convertvector(x, Float4); }
-inline Int4 Truncated(Float4 x) { return __builtin_convertvector(x, Int4); }
+using Float4 = dsp_math::Float4;
+using Int4 = dsp_math::Int4;
+using UInt4 = dsp_math::UInt4;
+inline Float4 Four(float x) { return Float4::Splat(x); }
+inline Float4 ToFloat(Int4 x) { return dsp_math::ToFloat4(x); }
+inline Int4 Truncated(Float4 x) { return dsp_math::ToInt4(x); }
 // a where the comparison held, else b.
-inline Float4 Choose(Int4 held, Float4 a, Float4 b) { return (Float4)((held & (Int4)a) | (~held & (Int4)b)); }
+inline Float4 Choose(Int4 held, Float4 a, Float4 b) { return dsp_math::Select(held, a, b); }
 // a where the comparison held, else 0; and a where it did not.
-inline Float4 Where(Int4 held, Float4 a) { return (Float4)(held & (Int4)a); }
-inline Float4 Unless(Int4 held, Float4 a) { return (Float4)(~held & (Int4)a); }
-inline Float4 Abs(Float4 x) { return (Float4)((Int4)x & Int4 { 0x7fffffff, 0x7fffffff, 0x7fffffff, 0x7fffffff }); }
-inline Float4 Sqrt(Float4 x) {
-#if defined(PROTOCODUSDSP_ELEMENTWISE_SQRT)
-    return __builtin_elementwise_sqrt(x);
-#else
-    return Float4 { Sqrt(x[0]), Sqrt(x[1]), Sqrt(x[2]), Sqrt(x[3]) };
-#endif
-}
-inline Float4 Load4(const float* p) {
-    Float4 v;
-    __builtin_memcpy(&v, p, sizeof v);
-    return v;
-}
-inline void Store4(float* p, Float4 v) { __builtin_memcpy(p, &v, sizeof v); }
+inline Float4 Where(Int4 held, Float4 a) { return dsp_math::Select(held, a, Float4::Splat(0.0f)); }
+inline Float4 Unless(Int4 held, Float4 a) { return dsp_math::Select(held, Float4::Splat(0.0f), a); }
+inline Float4 Load4(const float* p) { return Float4::Load(p); }
+inline void Store4(float* p, Float4 v) { v.Store(p); }
 #endif
 
 // White noise in -1..1 from a 32-bit linear congruential generator (Numerical
@@ -108,7 +96,9 @@ inline float NextNoise(std::uint32_t& state) {
 #if defined(OREGANA_FOUR)
 inline Float4 NextNoise(UInt4& state) {
     state = state * 1664525u + 1013904223u;
-    return ToFloat((Int4)state) * 4.6566129e-10f;
+    Int4 signedState;
+    dsp_math::MemCopy(&signedState, &state, sizeof signedState);
+    return ToFloat(signedState) * 4.6566129e-10f;
 }
 #endif
 

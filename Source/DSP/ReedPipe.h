@@ -31,7 +31,6 @@
 #include "DspMath.h"
 #include "FluePipe.h"
 
-#include <cmath>
 #include <cstdint>
 
 namespace oregana {
@@ -85,7 +84,7 @@ struct ReedPipe {
         const double wNote = kTwoPi * hz / kPipeRate, w = wNote * v.length;
         const double radius = 0.5 * PipeDiameter(v.scale, hz);
         const double corner = Min(kSoundSpeed / (kTwoPi * radius), 0.45 * kPipeRate);
-        const double lp = 1.0 - std::exp(-kTwoPi * corner / kPipeRate);
+        const double lp = 1.0 - Exp(-kTwoPi * corner / kPipeRate);
         // Evaluate the resonator's open-end lowpass at its first resonance w
         // rather than wNote so short resonators (Vox humana, length 3x) hold
         // accurate resonator tuning and Q; radiation stays at wNote.
@@ -98,7 +97,7 @@ struct ReedPipe {
         double pass = kPi / w;
         if (v.cone) {
             double u = kPi;
-            for (int i = 0; i < 20; ++i) u = kPi - std::atan(u * v.apex);
+            for (int i = 0; i < 20; ++i) u = kPi - Atan(u * v.apex);
             pass = 2.0 * u / w;
             mass = static_cast<float>(1.0 / (v.apex * pass));
         } else {
@@ -106,22 +105,22 @@ struct ReedPipe {
         }
         impedance = 1.0f / (1.0f + mass);
         const double rest = pass - lpLag / w;
-        loopLength = Max(1, static_cast<int>(std::lround(rest - 1.1)));
+        loopLength = Max(1, static_cast<int>(Lround(rest - 1.1)));
         allpass = static_cast<float>(detail::AllpassFor(rest - loopLength, w));
         lowpass = static_cast<float>(lp);
         const double perPeriod = 1.0 - kPi / v.q;
-        const double walls = Min((v.cone ? perPeriod : std::sqrt(perPeriod)) / lpGain, 0.9999);
+        const double walls = Min((v.cone ? perPeriod : Sqrt(perPeriod)) / lpGain, 0.9999);
         loopGain = static_cast<float>(-walls);
         // What the open end radiates of the wave inside, at the note: all
         // that its low-pass does not turn back (Run, `out`).
-        radiates = static_cast<float>(std::sqrt(1.0 + noteLpGain * noteLpGain - 2.0 * noteLpGain * std::cos(noteLpLag)));
+        radiates = static_cast<float>(Sqrt(1.0 + noteLpGain * noteLpGain - 2.0 * noteLpGain * Cos(noteLpLag)));
 
         // The spring and its loss as the step takes them (velocity, then
         // place, the loss centred on the step): the tongue alone swings at
         // exactly wt however high it is, so the tuner has only the wind's
         // and the resonator's pull to correct.
         const double wt = kTwoPi * hz * tuning * v.tongue / kPipeRate;
-        const double half = std::sin(0.5 * wt);
+        const double half = Sin(0.5 * wt);
         stiffness = static_cast<float>(4.0 * half * half);
         damping = static_cast<float>(2.0 * half / v.tongueQ);
         freeNum = 1.0f - 0.5f * damping;
@@ -130,7 +129,7 @@ struct ReedPipe {
         // Rolled onto the face the tongue is shorter and swings some 2.5
         // times as fast, as far as the step allows (an estimate), and the
         // face takes up a landing critically.
-        const double rolled = std::sin(0.5 * Min(2.5 * wt, 1.4));
+        const double rolled = Sin(0.5 * Min(2.5 * wt, 1.4));
         const double hard = Max(0.0, 4.0 * rolled * rolled - 4.0 * half * half);
         landing = static_cast<float>(hard);
         landingLoss = static_cast<float>(hard / (2.0 * half));
@@ -146,7 +145,7 @@ struct ReedPipe {
         // so a pipe kept at `attack` sounded apart from one whose stop opened
         // under a held key: 2 cents at a trumpet's flow of 2.1.
         attackSeconds = v.speech * (0.0204 + 0.3 / hz);
-        refill = static_cast<float>(1.0 - std::exp(-1.0 / (v.speech * (0.0015 + 0.3 / hz) * kPipeRate)));
+        refill = static_cast<float>(1.0 - Exp(-1.0 / (v.speech * (0.0015 + 0.3 / hz) * kPipeRate)));
         bootDrop = static_cast<float>(v.boot);
         releaseSeconds = 0.004 + 0.5 / hz;
         SetTouch(1.0, true);
@@ -157,13 +156,13 @@ struct ReedPipe {
     // As a flue's (FluePipe::SetTouch). The drain goes with the filling, so
     // that the open tongue pulls the boot down as far at any touch.
     void SetTouch(double slowness, bool pallet) {
-        attack = static_cast<float>(1.0 - std::exp(-1.0 / (attackSeconds * slowness * kPipeRate)));
+        attack = static_cast<float>(1.0 - Exp(-1.0 / (attackSeconds * slowness * kPipeRate)));
         rising = pallet ? attack : refill;
         drain = bootDrop * rising;
         openingTotal = pallet ? Max(FluePipe::kTick, static_cast<int>(3.0 * attackSeconds * slowness * kPipeRate)) : 0;
         opening = openingTotal;
     }
-    void SetRelease(double slowness) { release = static_cast<float>(1.0 - std::exp(-1.0 / (releaseSeconds * slowness * kPipeRate))); }
+    void SetRelease(double slowness) { release = static_cast<float>(1.0 - Exp(-1.0 / (releaseSeconds * slowness * kPipeRate))); }
 
     void Clear() {
         for (int i = 0; i < loopLength; ++i) loop[i] = 0.0f;
@@ -280,7 +279,7 @@ struct ReedPipe {
 #if defined(OREGANA_FOUR)
     // Run for four pipes at once, lane for lane the same arithmetic.
     static void RunFour(ReedPipe* const pipe[4], float* const out[4], int frames) {
-#define OREGANA_LANES(field) Float4 { pipe[0]->field, pipe[1]->field, pipe[2]->field, pipe[3]->field }
+#define OREGANA_LANES(field) Float4::Of(pipe[0]->field, pipe[1]->field, pipe[2]->field, pipe[3]->field)
         const Float4 allpassC = OREGANA_LANES(allpass), lowpassC = OREGANA_LANES(lowpass), loopGainC = OREGANA_LANES(loopGain);
         const Float4 massC = OREGANA_LANES(mass), impedanceC = OREGANA_LANES(impedance), stiffnessC = OREGANA_LANES(stiffness);
         const Float4 dampingC = OREGANA_LANES(damping), freeNumC = OREGANA_LANES(freeNum), freeDenC = OREGANA_LANES(freeDen), closingC = OREGANA_LANES(closing), landingC = OREGANA_LANES(landing);
@@ -294,14 +293,14 @@ struct ReedPipe {
         const Float4 zero = Four(0.0f), roll = Four(kRoll);
         float* loopBuffer[4];
         int at[4], loopSize[4];
-        UInt4 seed = { pipe[0]->random, pipe[1]->random, pipe[2]->random, pipe[3]->random };
+        UInt4 seed = UInt4::Of(pipe[0]->random, pipe[1]->random, pipe[2]->random, pipe[3]->random);
         for (int l = 0; l < 4; ++l) {
             loopBuffer[l] = pipe[l]->loop;
             at[l] = pipe[l]->loopAt;
             loopSize[l] = pipe[l]->loopLength;
         }
         for (int i = 0; i < frames; ++i) {
-            const Float4 x = { loopBuffer[0][at[0]], loopBuffer[1][at[1]], loopBuffer[2][at[2]], loopBuffer[3][at[3]] };
+            const Float4 x = Float4::Of(loopBuffer[0][at[0]], loopBuffer[1][at[1]], loopBuffer[2][at[2]], loopBuffer[3][at[3]]);
             const Float4 ap = allpassC * (x - apOut) + apIn;
             apIn = x;
             apOut = ap;

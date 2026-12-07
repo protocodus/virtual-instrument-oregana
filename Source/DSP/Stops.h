@@ -26,8 +26,6 @@
 #include "FluePipe.h"
 #include "ReedPipe.h"
 
-#include <cmath>
-
 namespace oregana {
 
 // The keys are a piano's, so that every key of a controller keyboard sounds
@@ -443,14 +441,14 @@ inline PipePlan PlanPipe(int rank, int key) {
     PipePlan plan;
     const int fromC = kFirstNote + key - kOrganC;
     if (key < 0 || key >= kDivisionKeys[RankDivision(rank)] || (spec.firstKey > 0 && fromC < spec.firstKey)) return plan;
-    const double note = 440.0 * std::pow(2.0, (kFirstNote + key - 69) / 12.0);
+    const double note = 440.0 * Pow(2.0, (kFirstNote + key - 69) / 12.0);
     // A beating rank is tuned by its beats, not by cents: above c1 the tuner
     // lets them quicken with the square root of the pitch only, or the top
     // would flutter.
-    const double beating = spec.cents * std::sqrt(Min(1.0, 261.63 / note));
+    const double beating = spec.cents * Sqrt(Min(1.0, 261.63 / note));
     plan.reed = IsReed(spec.family);
     // The keys below C take the lowest octave's pitches and those above c4 the highest's.
-    plan.pitch = spec.harmonics[Clamp(fromC / 12, 0, 5)] * std::pow(2.0, beating / 1200.0);
+    plan.pitch = spec.harmonics[Clamp(fromC / 12, 0, 5)] * Pow(2.0, beating / 1200.0);
     while (note * plan.pitch > (plan.reed ? kSmallestReedHz : kSmallestPipeHz)) plan.pitch *= 0.5;
     if (note * plan.pitch < kLargestPipeHz) return plan;
     plan.exists = true;
@@ -460,7 +458,7 @@ inline PipePlan PlanPipe(int rank, int key) {
     // the six-octave span so 16' bass pipes and top treble pipes keep valid
     // voicing bounds (negative extrapolation pushed Principal 16' offset to
     // 1.506 where JetShape's slope collapses at 0.6 wind).
-    const double octaves = std::log2(plan.hz / 65.406);
+    const double octaves = Log2(plan.hz / 65.406);
     const double t = Clamp(octaves / 6.0, 0.0, 1.0);
     const auto at = [t](double low, double high) { return low + t * (high - low); };
     if (plan.reed) {
@@ -504,8 +502,8 @@ inline PipePlan PlanPipe(int rank, int key) {
     // Regulated a little down towards the treble and up towards the bass, as
     // a voicer balances a rank by ear: the ear is keenest from 2 to 4 kHz and
     // dull below 100 Hz.
-    const double tilt = -1.5 * Max(0.0, std::log2(plan.hz / 523.25)) + 1.5 * Max(0.0, std::log2(130.81 / plan.hz));
-    plan.level = std::pow(10.0, (spec.level + tilt) / 20.0);
+    const double tilt = -1.5 * Max(0.0, Log2(plan.hz / 523.25)) + 1.5 * Max(0.0, Log2(130.81 / plan.hz));
+    plan.level = Pow(10.0, (spec.level + tilt) / 20.0);
     return plan;
 }
 

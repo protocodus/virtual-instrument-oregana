@@ -52,7 +52,6 @@
 #include "DspMath.h"
 #include "ProtocodusDSP/Filters/DelayLine.h"
 
-#include <cmath>
 #include <cstdint>
 
 namespace oregana {
@@ -99,15 +98,15 @@ inline double JetFundamental(double swing, double offset) {
     const int steps = 256;
     for (int i = 0; i < steps; ++i) {
         const double phase = kTwoPi * (i + 0.5) / steps;
-        sum += JetShape(static_cast<float>(swing * std::sin(phase) + offset)) * std::sin(phase);
+        sum += JetShape(static_cast<float>(swing * Sin(phase) + offset)) * Sin(phase);
     }
     return 2.0 * sum / steps;
 }
 
 // A pipe's inner diameter in metres at a sounding frequency.
 inline double PipeDiameter(double scaleHalftones, double hz) {
-    const double halftones = 12.0 * std::log2(hz / 65.406);
-    return 0.1555 * std::pow(2.0, (scaleHalftones - halftones) / 16.0);
+    const double halftones = 12.0 * Log2(hz / 65.406);
+    return 0.1555 * Pow(2.0, (scaleHalftones - halftones) / 16.0);
 }
 
 // Nominal wind consumption, relative to an 8' C principal.
@@ -120,28 +119,28 @@ namespace detail {
 // y += g (x - y) at w radians per sample: its gain and phase lag.
 inline void OnePole(double g, double w, double& gain, double& lag) {
     const double p = 1.0 - g;
-    gain = g / std::sqrt(1.0 - 2.0 * p * std::cos(w) + p * p);
-    lag = std::atan2(p * std::sin(w), 1.0 - p * std::cos(w));
+    gain = g / Sqrt(1.0 - 2.0 * p * Cos(w) + p * p);
+    lag = Atan2(p * Sin(w), 1.0 - p * Cos(w));
 }
 
 // y = x - x1 + r y1 at w: its gain and phase lead.
 inline void DcBlock(double r, double w, double& gain, double& lead) {
-    gain = std::sqrt(2.0 - 2.0 * std::cos(w)) / std::sqrt(1.0 - 2.0 * r * std::cos(w) + r * r);
-    lead = std::atan2(std::sin(w), 1.0 - std::cos(w)) - std::atan2(r * std::sin(w), 1.0 - r * std::cos(w));
+    gain = Sqrt(2.0 - 2.0 * Cos(w)) / Sqrt(1.0 - 2.0 * r * Cos(w) + r * r);
+    lead = Atan2(Sin(w), 1.0 - Cos(w)) - Atan2(r * Sin(w), 1.0 - r * Cos(w));
 }
 
 // The first-order allpass (c + z^-1) / (1 + c z^-1) whose phase delay at w
 // is `delay` samples.
 inline double AllpassFor(double delay, double w) {
-    return std::sin(0.5 * w * (1.0 - delay)) / std::sin(0.5 * w * (1.0 + delay));
+    return Sin(0.5 * w * (1.0 - delay)) / Sin(0.5 * w * (1.0 + delay));
 }
 
 // A read `delay` samples back between two neighbours, at w: gain and lag.
 inline void Interpolated(double delay, double w, double& gain, double& lag) {
-    const double whole = std::floor(delay), f = delay - whole;
-    const double re = 1.0 - f + f * std::cos(w), im = f * std::sin(w);
-    gain = std::sqrt(re * re + im * im);
-    lag = whole * w + std::atan2(im, re);
+    const double whole = Floor(delay), f = delay - whole;
+    const double re = 1.0 - f + f * Cos(w), im = f * Sin(w);
+    gain = Sqrt(re * re + im * im);
+    lag = whole * w + Atan2(im, re);
 }
 
 } // namespace detail
@@ -245,13 +244,13 @@ struct FluePipe {
         // costs harmonics above 10 kHz only: drive caps at 2.2, shedding caps
         // at 2.0 (rather than halving already gentle flutes below threshold
         // at 0.6 wind), and its lip comes to within kTopLip of the swing.
-        const double top = Clamp(std::log2(hz / 4186.0) * 2.0, 0.0, 1.0);
+        const double top = Clamp(Log2(hz / 4186.0) * 2.0, 0.0, 1.0);
         const double drive = v.drive + top * (Min(v.drive, 2.2) - v.drive);
         const double lip = drive / v.drive * (v.offset + top * (Min(v.offset, kTopLip * v.drive) - v.offset));
         const double shedding = v.shedding + top * (Min(v.shedding, 2.0) - v.shedding);
         const double radius = 0.5 * PipeDiameter(v.scale, hz);
         const double corner = Min(v.corner * kSoundSpeed / (kTwoPi * radius), 0.45 * kPipeRate);
-        const double lp = 1.0 - std::exp(-kTwoPi * corner / kPipeRate);
+        const double lp = 1.0 - Exp(-kTwoPi * corner / kPipeRate);
         // The steady flow through an open pipe is the loop's resonance at 0
         // Hz; a blocker a decade under the note takes it out.
         const double dc = 1.0 - kTwoPi * 0.1 * hz / kPipeRate;
@@ -271,7 +270,7 @@ struct FluePipe {
         // Frobenius, 1947), there and back.
         const double mouth = Max(1.1, 2.0 * 2.9 * radius / kSoundSpeed * kPipeRate);
         const double rest = pass - (lpLag - dcLead) / w;
-        loopLength = Max(1, static_cast<int>(std::lround(rest - mouth)));
+        loopLength = Max(1, static_cast<int>(Lround(rest - mouth)));
         // The mouth's correction is an allpass's, which shortens as the
         // frequency rises: the pipe's upper resonances stand sharp of its
         // harmonics. It is the mouth's own, a sample short of it, and a
@@ -288,7 +287,7 @@ struct FluePipe {
         // open pipe, two halves of a stopped or harmonic one.
         const double perPeriod = 1.0 - kPi / v.q;
         const bool isHarmonic = !v.stopped && v.harmonic > 0.0;
-        const double walls = Min((v.stopped || isHarmonic ? std::sqrt(perPeriod) : perPeriod) / (lpGain * dcGain), 0.9999);
+        const double walls = Min((v.stopped || isHarmonic ? Sqrt(perPeriod) : perPeriod) / (lpGain * dcGain), 0.9999);
         loopGain = static_cast<float>(v.stopped ? -walls : walls);
 
         // Beyond a junction. Built before sizing the jet so the jet compensates
@@ -307,14 +306,14 @@ struct FluePipe {
             downFromBelow = static_cast<float>(bore);
             downFromAbove = static_cast<float>(1.0 - bore);
             const double opening = Min(kSoundSpeed / (kTwoPi * radius * v.chimney), 0.45 * kPipeRate);
-            const double upLp = 1.0 - std::exp(-kTwoPi * opening / kPipeRate);
+            const double upLp = 1.0 - Exp(-kTwoPi * opening / kPipeRate);
             double upLpGain, upLpLag;
             detail::OnePole(upLp, w, upLpGain, upLpLag);
             const double chimney = v.chimneyLength * kPi / w - upLpLag / w;
-            upperLength = Max(1, static_cast<int>(std::lround(chimney - 1.0)));
+            upperLength = Max(1, static_cast<int>(Lround(chimney - 1.0)));
             upperAllpass = static_cast<float>(detail::AllpassFor(Max(chimney - upperLength, 0.1), w));
             upperLowpass = static_cast<float>(upLp);
-            upperGain = static_cast<float>(std::sqrt(perPeriod));
+            upperGain = static_cast<float>(Sqrt(perPeriod));
         } else if (isHarmonic) {
             // A hole that lets a share h of the pressure out turns a wave
             // back by -h and passes 1 - h (a shunt on a line). Both halves of
@@ -329,25 +328,25 @@ struct FluePipe {
             double topGain, topLag;
             detail::OnePole(lp, w, topGain, topLag);
             const double upperRest = (kTwoPi - topLag) / w;
-            upperLength = Max(1, static_cast<int>(std::lround(upperRest - 1.0)));
+            upperLength = Max(1, static_cast<int>(Lround(upperRest - 1.0)));
             upperAllpass = static_cast<float>(detail::AllpassFor(upperRest - upperLength, w));
             upperLowpass = static_cast<float>(lp);
-            upperGain = static_cast<float>(Min(std::sqrt(perPeriod) / topGain, 0.9999));
+            upperGain = static_cast<float>(Min(Sqrt(perPeriod) / topGain, 0.9999));
         } else {
             upperLength = 0;
         }
         if (upperLength > 0) {
             double upG, upL;
             detail::OnePole(upperLowpass, w, upG, upL);
-            const double apL = w - 2.0 * std::atan2(upperAllpass * std::sin(w), 1.0 + upperAllpass * std::cos(w));
+            const double apL = w - 2.0 * Atan2(upperAllpass * Sin(w), 1.0 + upperAllpass * Cos(w));
             const double ph = upperLength * w + apL + upL;
-            const double ur = -static_cast<double>(upperGain) * upG * std::cos(ph);
-            const double ui = static_cast<double>(upperGain) * upG * std::sin(ph);
+            const double ur = -static_cast<double>(upperGain) * upG * Cos(ph);
+            const double ui = static_cast<double>(upperGain) * upG * Sin(ph);
             const double nr = ur * upFromBelow, ni = ui * upFromBelow;
             const double dr = 1.0 - ur * upFromAbove, di = -ui * upFromAbove;
             const double d2 = dr * dr + di * di;
             const double br = (nr * dr + ni * di) / d2, bi = (ni * dr - nr * di) / d2;
-            juncGain = std::hypot(downFromBelow + downFromAbove * br, downFromAbove * bi);
+            juncGain = Hypot(downFromBelow + downFromAbove * br, downFromAbove * bi);
         }
 
         // The jet drives the pipe by the rate of change of its flow at the
@@ -361,7 +360,7 @@ struct FluePipe {
         // It turns the wave over, crosses the cut-up and lags as a low-pass
         // does (it carries slow deflections and smooths fast ones), which
         // brings the returning wave back in phase with itself at the note.
-        radiation = static_cast<float>(std::exp(-kTwoPi * corner / kPipeRate));
+        radiation = static_cast<float>(Exp(-kTwoPi * corner / kPipeRate));
         double rateGain, lead;
         detail::DcBlock(radiation, w, rateGain, lead);
         rateGain *= radiation;
@@ -379,7 +378,7 @@ struct FluePipe {
             transit += (budget - lag - readLag) / w;
         }
         detail::Interpolated(transit, w, readGain, readLag);
-        const double jetPole = std::sin(lag) / std::sin(w + lag);
+        const double jetPole = Sin(lag) / Sin(w + lag);
         double jetLpGain, jetLpLag;
         detail::OnePole(1.0 - jetPole, w, jetLpGain, jetLpLag);
         jetNominal = static_cast<float>(transit);
@@ -403,7 +402,7 @@ struct FluePipe {
         // Store the unattenuated jet gain so Tick() can compensate the linear
         // interpolation dip `sqrt(1 - 2 f (1 - f)(1 - cos w))` as wind moves.
         jetGainBase = static_cast<float>(drive / (returning * followGain * jetLpGain));
-        jetDip = static_cast<float>(2.0 * (1.0 - std::cos(w)));
+        jetDip = static_cast<float>(2.0 * (1.0 - Cos(w)));
         jetGain = static_cast<float>(drive / (returning * followGain * jetLpGain * readGain));
         offset = static_cast<float>(lip);
         // The pipe hears the turbulence's rate of change, as it hears the
@@ -413,8 +412,8 @@ struct FluePipe {
         // breath itself.
         noise = static_cast<float>(v.noise * rateGain);
         integrated = static_cast<float>((1.0 - radiation) / radiation);
-        breathPole = static_cast<float>(1.0 - std::exp(-kTwoPi * kBreathCorner * hz / kPipeRate));
-        breathFloor = static_cast<float>(1.0 - std::exp(-kTwoPi * kBreathFloor * hz / kPipeRate));
+        breathPole = static_cast<float>(1.0 - Exp(-kTwoPi * kBreathCorner * hz / kPipeRate));
+        breathFloor = static_cast<float>(1.0 - Exp(-kTwoPi * kBreathFloor * hz / kPipeRate));
         // The top octave's short loops cannot carry it either: at 7.4 kHz it
         // threw a pipe to the octave below.
         breathLow = static_cast<float>(kBreathLow * (1.0 - top));
@@ -437,7 +436,7 @@ struct FluePipe {
         // pipe's answer to its wind's bounce and bunched the crescendo
         // roller's stops into a step.
         attackSeconds = v.speech * (0.0204 + 0.35 / hz);
-        refill = static_cast<float>(1.0 - std::exp(-1.0 / (v.speech * 0.35 / hz * kPipeRate)));
+        refill = static_cast<float>(1.0 - Exp(-1.0 / (v.speech * 0.35 / hz * kPipeRate)));
         releaseSeconds = 0.004 + 0.5 / hz;
         SetTouch(1.0, true);
         SetRelease(1.0);
@@ -459,12 +458,12 @@ struct FluePipe {
     // `opening`: the pipe's pallet was open already (a stop drawn under a
     // held key), and its foot fills through the toe alone.
     void SetTouch(double slowness, bool opening) {
-        attack = static_cast<float>(1.0 - std::exp(-1.0 / (attackSeconds * slowness * kPipeRate)));
+        attack = static_cast<float>(1.0 - Exp(-1.0 / (attackSeconds * slowness * kPipeRate)));
         rising = opening ? attack : refill;
     }
     // How fast the key lets the pallet shut, as SetTouch: the foot empties
     // that much slower or faster (an estimate, the opening's law mirrored).
-    void SetRelease(double slowness) { release = static_cast<float>(1.0 - std::exp(-1.0 / (releaseSeconds * slowness * kPipeRate))); }
+    void SetRelease(double slowness) { release = static_cast<float>(1.0 - Exp(-1.0 / (releaseSeconds * slowness * kPipeRate))); }
 
     void Clear() {
         for (int i = 0; i < loopRoom; ++i) loop[i] = 0.0f;
@@ -724,7 +723,7 @@ struct FluePipe {
     template <bool Upper, bool Hears, bool Bends>
     static void RunFourAs(FluePipe* const pipe[4], float* const out[4], int frames, const float* const heard[4],
                           float* const told[4]) {
-#define OREGANA_LANES(field) Float4 { pipe[0]->field, pipe[1]->field, pipe[2]->field, pipe[3]->field }
+#define OREGANA_LANES(field) Float4::Of(pipe[0]->field, pipe[1]->field, pipe[2]->field, pipe[3]->field)
         const Float4 mouthC = OREGANA_LANES(mouthAllpass), allpassC = OREGANA_LANES(allpass);
         const Float4 lowpassC = OREGANA_LANES(lowpass), loopGainC = OREGANA_LANES(loopGain);
         const Float4 dcPoleC = OREGANA_LANES(dcPole), jetLowpassC = OREGANA_LANES(jetLowpass), jetGainC = OREGANA_LANES(jetGain);
@@ -768,15 +767,15 @@ struct FluePipe {
             upperRead[l] = upperWrite[l] - upperTrip[l];
             if (upperRead[l] < 0) upperRead[l] += upperSize[l];
         }
-        Float4 bend = { pipe[0]->bendNow, pipe[1]->bendNow, pipe[2]->bendNow, pipe[3]->bendNow };
-        const Float4 bendBy = { pipe[0]->bendStep, pipe[1]->bendStep, pipe[2]->bendStep, pipe[3]->bendStep };
-        const Float4 share = { pipe[0]->upperShare, pipe[1]->upperShare, pipe[2]->upperShare, pipe[3]->upperShare };
-        Int4 jetWrite = { pipe[0]->jetAt, pipe[1]->jetAt, pipe[2]->jetAt, pipe[3]->jetAt };
-        const Int4 jetCount = { pipe[0]->jetLength, pipe[1]->jetLength, pipe[2]->jetLength, pipe[3]->jetLength };
+        Float4 bend = Float4::Of(pipe[0]->bendNow, pipe[1]->bendNow, pipe[2]->bendNow, pipe[3]->bendNow);
+        const Float4 bendBy = Float4::Of(pipe[0]->bendStep, pipe[1]->bendStep, pipe[2]->bendStep, pipe[3]->bendStep);
+        const Float4 share = Float4::Of(pipe[0]->upperShare, pipe[1]->upperShare, pipe[2]->upperShare, pipe[3]->upperShare);
+        Int4 jetWrite = Int4::Of(pipe[0]->jetAt, pipe[1]->jetAt, pipe[2]->jetAt, pipe[3]->jetAt);
+        const Int4 jetCount = Int4::Of(pipe[0]->jetLength, pipe[1]->jetLength, pipe[2]->jetLength, pipe[3]->jetLength);
         const Float4 jetSize = ToFloat(jetCount);
-        Float4 transit = { pipe[0]->jetTransit, pipe[1]->jetTransit, pipe[2]->jetTransit, pipe[3]->jetTransit };
-        const Float4 step = { pipe[0]->jetStep, pipe[1]->jetStep, pipe[2]->jetStep, pipe[3]->jetStep };
-        UInt4 seed = { pipe[0]->random, pipe[1]->random, pipe[2]->random, pipe[3]->random };
+        Float4 transit = Float4::Of(pipe[0]->jetTransit, pipe[1]->jetTransit, pipe[2]->jetTransit, pipe[3]->jetTransit);
+        const Float4 step = Float4::Of(pipe[0]->jetStep, pipe[1]->jetStep, pipe[2]->jetStep, pipe[3]->jetStep);
+        UInt4 seed = UInt4::Of(pipe[0]->random, pipe[1]->random, pipe[2]->random, pipe[3]->random);
         for (int i = 0; i < frames; ++i) {
             const Float4 gap = target - pressure;
             rise = Choose(gap > target * Four(kCaughtUp), rise, toe);
@@ -787,7 +786,7 @@ struct FluePipe {
 
             Float4 x;
             if (Bends) x = BentFour(loopBuffer, room, at, loopSize, bend);
-            else x = Float4 { loopBuffer[0][from[0]], loopBuffer[1][from[1]], loopBuffer[2][from[2]], loopBuffer[3][from[3]] };
+            else x = Float4::Of(loopBuffer[0][from[0]], loopBuffer[1][from[1]], loopBuffer[2][from[2]], loopBuffer[3][from[3]]);
             const Float4 corrected = mouthC * (x - lipOut) + lipIn;
             lipIn = x;
             lipOut = corrected;
@@ -798,8 +797,8 @@ struct FluePipe {
             if (Upper) {
                 Float4 stored;
                 if (Bends) stored = BentFour(upperBuffer, upperSize, upperWrite, upperTrip, share * bend);
-                else stored = Float4 { upperBuffer[0][upperRead[0]], upperBuffer[1][upperRead[1]], upperBuffer[2][upperRead[2]],
-                                       upperBuffer[3][upperRead[3]] };
+                else stored = Float4::Of(upperBuffer[0][upperRead[0]], upperBuffer[1][upperRead[1]], upperBuffer[2][upperRead[2]],
+                                         upperBuffer[3][upperRead[3]]);
                 const Float4 back = upperAllpassC * (stored - upperApOut) + upperApIn;
                 upperApIn = stored;
                 upperApOut = back;
@@ -829,10 +828,10 @@ struct FluePipe {
             Int4 newer = older + 1;
             newer &= ~(newer == jetCount);
             const Float4 between = read - ToFloat(older);
-            const Float4 early = { jetBuffer[0][older[0]], jetBuffer[1][older[1]], jetBuffer[2][older[2]], jetBuffer[3][older[3]] };
-            const Float4 late = { jetBuffer[0][newer[0]], jetBuffer[1][newer[1]], jetBuffer[2][newer[2]], jetBuffer[3][newer[3]] };
+            const Float4 early = Float4::Of(jetBuffer[0][older[0]], jetBuffer[1][older[1]], jetBuffer[2][older[2]], jetBuffer[3][older[3]]);
+            const Float4 late = Float4::Of(jetBuffer[0][newer[0]], jetBuffer[1][newer[1]], jetBuffer[2][newer[2]], jetBuffer[3][newer[3]]);
             const Float4 deflection = early + between * (late - early);
-            jetWrite += 1;
+            jetWrite += Int4::Splat(1);
             jetWrite &= ~(jetWrite == jetCount);
             transit += step;
             const Float4 white = NextNoise(seed);
@@ -852,7 +851,7 @@ struct FluePipe {
             const Float4 blown = -sourceC * pressure * rate + puffC * pushing;
             const Float4 kept = one - shedC * Abs(returned);
             Float4 leaving = returned * Where(kept > zero, kept) + blown;
-            if (Hears) leaving += Float4 { heard[0][i], heard[1][i], heard[2][i], heard[3][i] };
+            if (Hears) leaving += Float4::Of(heard[0][i], heard[1][i], heard[2][i], heard[3][i]);
             for (int l = 0; l < 4; ++l) {
                 loopBuffer[l][at[l]] = leaving[l];
                 if (++at[l] == room[l]) at[l] = 0;
@@ -957,7 +956,7 @@ private:
         const SimdFloat4 y0 = SimdFloat4::Of(tap[0][1], tap[1][1], tap[2][1], tap[3][1]);
         const SimdFloat4 y1 = SimdFloat4::Of(tap[0][2], tap[1][2], tap[2][2], tap[3][2]);
         const SimdFloat4 y2 = SimdFloat4::Of(tap[0][3], tap[1][3], tap[2][3], tap[3][3]);
-        return protocodus::dsp::filters::InterpolateLagrange3(ym1, y0, y1, y2, SimdFloat4 { d }).v;
+        return protocodus::dsp::filters::InterpolateLagrange3(ym1, y0, y1, y2, d);
     }
 #endif
 
@@ -978,7 +977,7 @@ private:
     // for a delay alone stretches exactly. The pipes AirBendsTheFlues
     // sounds then follow the bend to within 0.7 cents.
     void MakeWarm(double w) {
-        const auto pole = [](double p) { return p > 0.0 ? -p * std::log(p) : 0.0; };
+        const auto pole = [](double p) { return p > 0.0 ? -p * Log(p) : 0.0; };
         const auto turn = [](double c) {
             const double t = (1.0 - c) / (1.0 + c);
             return -2.0 * t / ((1.0 + t) * (1.0 + t));
@@ -988,8 +987,8 @@ private:
             m.by = static_cast<float>(by);
         };
         const auto at = [](const Warming& m, double s) { return static_cast<double>(m.made) + static_cast<double>(m.by) * s; };
-        const auto allpassLag = [](double c, double x) { return x - 2.0 * std::atan2(c * std::sin(x), 1.0 + c * std::cos(x)); };
-        const auto poleLag = [](double p, double x) { return std::atan2(p * std::sin(x), 1.0 - p * std::cos(x)); };
+        const auto allpassLag = [](double c, double x) { return x - 2.0 * Atan2(c * Sin(x), 1.0 + c * Cos(x)); };
+        const auto poleLag = [](double p, double x) { return Atan2(p * Sin(x), 1.0 - p * Cos(x)); };
         const auto blockLead = [](double r, double x) {
             double gain, lead;
             detail::DcBlock(r, x, gain, lead);
@@ -1023,7 +1022,7 @@ private:
             // into the loop allpass slope so they still follow pitch bend.
             loopPass = 0.0f;
             const double c = allpass;
-            const double dPhaseDc = -2.0 * std::sin(w) / (1.0 + 2.0 * c * std::cos(w) + c * c);
+            const double dPhaseDc = -2.0 * Sin(w) / (1.0 + 2.0 * c * Cos(w) + c * c);
             allpassWarm.by += static_cast<float>(pass * w / dPhaseDc);
         }
 
