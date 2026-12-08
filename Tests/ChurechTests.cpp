@@ -882,6 +882,92 @@ void DcBlockerNoSubnormalsAndLowHostRates() {
     }
 }
 
+void PreDelayQueuedRetarget() {
+    // Retargeting preDelay mid-crossfade (0 -> 60 ms, then 60 -> 150 ms 20 ms
+    // later while the 50 ms fade is still active) must stay finite and smooth,
+    // and then arrive cleanly at the final 150 ms delay without resetting.
+    constexpr int rate = 48000;
+    constexpr int block = 64;
+
+    // 1. Smoothness and finiteness on a steady tone across the queued fade.
+    {
+        auto ch = std::make_unique<Churech>();
+        ch->Prepare(rate);
+        Churech::Controls c = Wet();
+        c.preDelayMs = 0.0;
+        ch->Set(c);
+        Take take;
+        take.rate = rate;
+        const std::size_t frames = static_cast<std::size_t>(0.40 * rate);
+        take.left.resize(frames);
+        take.right.resize(frames);
+        std::vector<float> in(block);
+        bool allFinite = true;
+        bool retarget1 = false, retarget2 = false;
+        for (std::size_t i = 0; i < frames; i += block) {
+            if (!retarget1 && i >= static_cast<std::size_t>(0.20 * rate)) {
+                c.preDelayMs = 60.0;
+                ch->Set(c);
+                retarget1 = true;
+            }
+            if (!retarget2 && i >= static_cast<std::size_t>(0.22 * rate)) {
+                c.preDelayMs = 150.0;
+                ch->Set(c);
+                retarget2 = true;
+            }
+            const std::size_t n = Min<std::size_t>(block, frames - i);
+            for (std::size_t k = 0; k < n; ++k) in[k] = Tone(i + k, rate);
+            ch->Process(in.data(), in.data(), take.left.data() + i, take.right.data() + i, static_cast<int>(n));
+            for (std::size_t k = 0; k < n; ++k) {
+                if (!IsFinite(take.left[i + k]) || !IsFinite(take.right[i + k])) allFinite = false;
+            }
+        }
+        const double baselineJump = take.Jump(0.15, 0.20);
+        const double fadeJump = take.Jump(0.20, 0.36);
+        Expect(allFinite && fadeJump < 2.0 * baselineJump, "PreDelayQueuedRetarget",
+               "mid-fade pre-delay retarget stays finite and click-free", fadeJump / (baselineJump + 1.0e-12));
+    }
+
+    // 2. Arrival at final 150 ms delay without resting or Reset() in between.
+    {
+        auto ch = std::make_unique<Churech>();
+        ch->Prepare(rate);
+        Churech::Controls c = Wet();
+        c.preDelayMs = 0.0;
+        ch->Set(c);
+        Take take;
+        take.rate = rate;
+        const std::size_t frames = static_cast<std::size_t>(0.45 * rate);
+        const std::size_t clickAt = static_cast<std::size_t>(0.16 * rate);
+        take.left.resize(frames);
+        take.right.resize(frames);
+        std::vector<float> in(block);
+        bool retarget1 = false, retarget2 = false;
+        for (std::size_t i = 0; i < frames; i += block) {
+            if (!retarget1 && i >= static_cast<std::size_t>(0.01 * rate)) {
+                c.preDelayMs = 60.0;
+                ch->Set(c);
+                retarget1 = true;
+            }
+            if (!retarget2 && i >= static_cast<std::size_t>(0.03 * rate)) {
+                c.preDelayMs = 150.0;
+                ch->Set(c);
+                retarget2 = true;
+            }
+            const std::size_t n = Min<std::size_t>(block, frames - i);
+            for (std::size_t k = 0; k < n; ++k) {
+                const std::size_t idx = i + k;
+                in[k] = (idx == clickAt) ? 1.0f : 1.0e-4f * static_cast<float>(std::sin(kTwoPi * 220.0 * static_cast<double>(idx) / rate));
+            }
+            ch->Process(in.data(), in.data(), take.left.data() + i, take.right.data() + i, static_cast<int>(n));
+        }
+        const double beforeFinal = take.Peak(0.16, 0.305);
+        const double atFinal = take.Peak(0.31, 0.40);
+        Expect(beforeFinal < 1.0e-3 && atFinal > 0.02, "PreDelayQueuedRetarget",
+               "queued retarget arrives at final 150 ms delay rather than 0 or 60 ms", atFinal);
+    }
+}
+
 } // namespace
 
 int main() {
@@ -913,6 +999,7 @@ int main() {
     DcOffsetBlockedInFreeze();
     GoldenRatioCruciformAndEastChoir();
     DcBlockerNoSubnormalsAndLowHostRates();
+    PreDelayQueuedRetarget();
     std::printf("%s: %d failure(s)\n", failures == 0 ? "CHURECH_PASS" : "CHURECH_FAIL", failures);
     return failures == 0 ? 0 : 1;
 }
