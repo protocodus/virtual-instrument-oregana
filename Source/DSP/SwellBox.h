@@ -31,6 +31,7 @@
 // kBoxHz at 48 kHz.
 
 #include "DspMath.h"
+#include "ProtocodusDSP/Control/Smoother.h"
 
 namespace oregana {
 
@@ -59,8 +60,7 @@ struct SwellBox {
     // has put them.
     void Glide(float glide) {
         if (open == target) return;
-        open += glide * (target - open);
-        if (Abs(target - open) < 1.0e-6f) open = target;
+        open = protocodus::dsp::control::SettlingGlide(open, target, glide, 1.0e-6f);
         Shape();
     }
     float Process(Channel& s, float sound) const {

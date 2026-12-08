@@ -180,7 +180,7 @@ private:
         float retouch = 0.0f;          // a ringing pipe takes its new touch at its next wind update
         bool retouchPallet = false;
         float lift = 0.0f;            // how slowly its pallet shuts from the next tick on (SetRelease), or 0: as it is
-        std::uint32_t waverRandom = 1u;
+        Random waverRandom { 1u };
         // A flue pipe among its neighbours (OreganaEngine.cpp, kHearMetres).
         std::uint8_t row = 0;         // its rank's row on the chest, from the division's first
         std::uint8_t outDelay = 0;    // samples its sound is heard later for its row

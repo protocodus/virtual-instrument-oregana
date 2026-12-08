@@ -55,6 +55,11 @@ and plenty.
 
 ## Version history
 
+### 0.15.9 — 2026-12-08 — Smoothstep Churech pre-delay crossfade and SplitMix64 wind/action noise
+
+- **Churech pre-delay crossfading (`Churech.h`).** Adopts `ProtocodusDSP::filters::DelayLine<Float2>` and `CrossfadeTap` for `preDelay`, replacing linear tap fades with a smoothstep crossfade and queued mid-fade retargets.
+- **Swell box & noise (`SwellBox.h`, `Mechanics.h`, `OreganaEngine.cpp`).** Adopts `SettlingGlide` on the swell shutter follower and replaces the scalar LCG streams in action knocks, wind noise, and flue waver with `ProtocodusDSP::math::Random` (`SplitMix64`) on `ProtocodusDSP` v0.26.0.
+
 ### 0.15.8 — 2026-12-07 — Rack-safe SIMD alignment and libm-free pipes
 
 - **Rack-safe 4-lane SIMD alignment (`DspMath.h`).** Retires the raw `vector_size(16)` `Float4`/`Int4`/`UInt4` typedefs in favour of `ProtocodusDSP/Math/Simd.h` (`alignof <= 4` / `<= 8`), preventing unaligned-heap faults under 8-byte Rack allocation.

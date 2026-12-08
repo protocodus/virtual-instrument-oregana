@@ -51,7 +51,7 @@ public:
     void Clear() {
         for (Voice& v : voices) v.remaining = 0;
         activeVoices = 0;
-        random = 0x9E3779B9u;
+        random = Random(0x9E3779B9u);
     }
 
     // `strength` is the stroke against an ordinary one; `pan` -1 left .. 1
@@ -63,7 +63,7 @@ public:
         const bool wasFree = voice->remaining == 0;
         voice->wait = wait;
         // No two knocks alike: a tenth either way in pitch, a third in level.
-        const double tune = 1.0 + 0.1 * NextNoise(random), gain = kind.level * strength * (1.0 + 0.3 * NextNoise(random));
+        const double tune = 1.0 + 0.1 * random.Bipolar(), gain = kind.level * strength * (1.0 + 0.3 * random.Bipolar());
         double longest = 0.0;
         for (int m = 0; m < 2; ++m) {
             const double w = kTwoPi * kind.hz[m] * tune / kPipeRate, r = Exp(-1.0 / (kind.seconds[m] * kPipeRate));
@@ -110,7 +110,7 @@ private:
     };
     std::array<Voice, kVoices> voices {};
     int activeVoices = 0;
-    std::uint32_t random = 0x9E3779B9u;
+    Random random { 0x9E3779B9u };
 };
 
 // The blower's hum (noise under 150 Hz at full speed, lower in step with the
@@ -121,8 +121,8 @@ class WindNoise {
 public:
     void Clear() {
         for (Side& s : sides) s = Side {};
-        sides[0].random = 0x1234567u;
-        sides[1].random = 0x89ABCDEu;
+        sides[0].random = Random(0x1234567u);
+        sides[1].random = Random(0x89ABCDEu);
     }
     // The fan's speed, 0..1.
     void SetSpin(double spin) { humPole = kHumPole * static_cast<float>(Clamp(spin, 0.05, 1.0)); }
@@ -130,7 +130,7 @@ public:
         float* const out[2] = { &left, &right };
         for (int c = 0; c < 2; ++c) {
             Side& s = sides[c];
-            const float white = NextNoise(s.random);
+            const float white = static_cast<float>(s.random.Bipolar());
             s.hum += humPole * (white - s.hum);
             s.hum2 += humPole * (s.hum - s.hum2);
             s.low += kHissLow * (white - s.low);
@@ -146,7 +146,7 @@ private:
     float humPole = kHumPole;
     struct Side {
         float hum = 0.0f, hum2 = 0.0f, low = 0.0f, high = 0.0f;
-        std::uint32_t random = 1u;
+        Random random { 1u };
     };
     std::array<Side, 2> sides {};
 };

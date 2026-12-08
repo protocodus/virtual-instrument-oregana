@@ -25,6 +25,7 @@
 
 #include "DspMath.h"
 #include "Nave.h"
+#include "ProtocodusDSP/Filters/DelayLine.h"
 #include "ProtocodusDSP/Filters/OnePole.h"
 #include "ProtocodusDSP/Filters/TptStateVariable.h"
 #include "RateBridge.h"
@@ -80,7 +81,7 @@ public:
 
         hostGlide = static_cast<float>(1.0 / (kGlideSeconds * rate));
         churchGlide = static_cast<float>(1.0 / (kGlideSeconds * churchRate));
-        delayFadeSpan = Max(1, static_cast<int>(0.05 * churchRate + 0.5));
+        preDelayFadeStep = 1.0 / static_cast<double>(Max(1, static_cast<int>(0.05 * churchRate + 0.5)));
         duckAttack = static_cast<float>(1.0 - Exp(-1.0 / (0.004 * rate)));
         duckReleaseFast = static_cast<float>(1.0 - Exp(-1.0 / (0.09 * rate)));
         duckReleaseSlow = static_cast<float>(1.0 - Exp(-1.0 / (0.42 * rate)));
@@ -200,8 +201,8 @@ public:
     void Clear() {
         nave.Clear();
         bridge.Reset();
-        for (auto& ch : preDelay) ch.fill(0.0f);
-        delayAt = tailGuard = 0;
+        preDelay.Clear();
+        tailGuard = 0;
         lowState = highState = {};
         for (auto& dc : dcBlocker) dc.Reset();
         dryShadowState.fill(0.0f);
@@ -324,9 +325,10 @@ public:
     int ChurchLateSamples() const { return nativeRate ? 0 : bridge.LatencySamples(); }
     int Rate() const { return rate; }
     bool PreDelayHasSubnormals() const {
-        for (const auto& ch : preDelay)
-            for (float s : ch)
-                if (IsSubnormal(s)) return true;
+        for (std::size_t i = 0; i < kPreDelaySize; ++i) {
+            const dsp_math::Float2 s = preDelay.ReadTap(i);
+            if (IsSubnormal(s[0]) || IsSubnormal(s[1])) return true;
+        }
         return false;
     }
 
@@ -378,8 +380,7 @@ private:
         drySeatGain = drySeatGainAsked;
         dryShadow = dryShadowAsked;
         place = placeAsked;
-        delay = delayBefore = preDelayAsked;
-        delayFade = delayFadeSpan;
+        preDelayTap.Jump(static_cast<std::size_t>(preDelayAsked));
         lowCut = lowCutAsked;
         highCut = highCutAsked;
         lowCutMix = lowCutMixAsked;
@@ -418,11 +419,7 @@ private:
             if (Abs(highCut - highCutAsked) <= 1.0e-3f * highCutAsked) highCut = highCutAsked;
             highCutFilter = DesignFilter(highCut);
         }
-        if (delayFade >= delayFadeSpan && preDelayAsked != delay) {
-            delayBefore = delay;
-            delay = preDelayAsked;
-            delayFade = 0;
-        }
+        preDelayTap.Retarget(static_cast<std::size_t>(preDelayAsked));
     }
 
     void Church(const float* inLeft, const float* inRight, float* outLeft, float* outRight, int frames) {
@@ -447,19 +444,9 @@ private:
             const float cleanL = Settled(static_cast<float>(dcBlocker[0].Process(static_cast<double>(inL))));
             const float cleanR = Settled(static_cast<float>(dcBlocker[1].Process(static_cast<double>(inR))));
 
-            const auto at = static_cast<std::size_t>(delayAt);
-            preDelay[0][at] = cleanL;
-            preDelay[1][at] = cleanR;
-            const auto readAt = (at - static_cast<std::size_t>(delay)) & (kPreDelaySize - 1);
-            float heardL = preDelay[0][readAt], heardR = preDelay[1][readAt];
-            if (delayFade < delayFadeSpan) {
-                const auto beforeAt = (at - static_cast<std::size_t>(delayBefore)) & (kPreDelaySize - 1);
-                const float alpha = static_cast<float>(delayFade) / static_cast<float>(delayFadeSpan);
-                heardL = preDelay[0][beforeAt] + alpha * (heardL - preDelay[0][beforeAt]);
-                heardR = preDelay[1][beforeAt] + alpha * (heardR - preDelay[1][beforeAt]);
-                ++delayFade;
-            }
-            delayAt = (delayAt + 1) & (kPreDelaySize - 1);
+            preDelay.Write(dsp_math::Float2::Of(cleanL, cleanR));
+            const dsp_math::Float2 heardPair = preDelayTap.Read(preDelay, preDelayFadeStep);
+            const float heardL = heardPair[0], heardR = heardPair[1];
 
             const float heard = 0.5f * (heardL + heardR);
             const float heardDiff = 0.5f * (heardL - heardR);
@@ -502,7 +489,10 @@ private:
             }
             outLeft[i] = ears[0];
             outRight[i] = ears[1];
-            if (inL != 0.0f || inR != 0.0f) tailGuard = Max(delay, delayBefore) + static_cast<int>(0.12 * churchRate);
+            if (inL != 0.0f || inR != 0.0f) {
+                const int activeDelay = static_cast<int>(Max(preDelayTap.from, Max(preDelayTap.to, preDelayTap.hasPending ? preDelayTap.pending : preDelayTap.to)));
+                tailGuard = Max(activeDelay, preDelayAsked) + static_cast<int>(0.12 * churchRate);
+            }
             else if (tailGuard > 0) --tailGuard;
             const bool isQuiet = (!freezeActive || nave.IsResting()) && tailGuard == 0 && inL == 0.0f && inR == 0.0f && Abs(ears[0]) < kFloor && Abs(ears[1]) < kFloor;
             quietFor = isQuiet ? quietFor + 1 : 0;
@@ -512,7 +502,7 @@ private:
 
     void Rest() {
         nave.Clear();
-        for (auto& ch : preDelay) ch.fill(0.0f);
+        preDelay.Clear();
         lowState = highState = {};
         for (auto& dc : dcBlocker) dc.Reset();
         dryShadowState.fill(0.0f);
@@ -525,11 +515,11 @@ private:
     // Hot scalar state FIRST so offsets fit in small immediate displacements.
     int rate = 48000, churchRate = 48000;
     bool nativeRate = true, freezeActive = false, resting = true;
-    int delayAt = 0, delay = 0, delayBefore = 0, delayFade = kFadeSpanDefault, delayFadeSpan = kFadeSpanDefault;
     int preDelayAsked = 0, tailGuard = 0;
     int untilHostTurn = 0, untilChurchTurn = 0, quietFor = 0;
     int hostGlidesLeft = 0, churchGlidesLeft = 0;
-    static constexpr int kFadeSpanDefault = Nave::kFadeSamples;
+    double preDelayFadeStep = 1.0 / static_cast<double>(Nave::kFadeSamples);
+    protocodus::dsp::filters::CrossfadeTap preDelayTap {};
     std::array<float, kPlaces> place {}, placeAsked {};
     std::array<Pass, 2> lowState {}, highState {};
     SvfCoefficients lowCutFilter { kButterworthDamping, 1.0f, 0.0f, 0.0f };
@@ -551,7 +541,7 @@ private:
     std::array<float, 2> drySeatGain { { 1.0f, 1.0f } }, drySeatGainAsked { { 1.0f, 1.0f } };
     std::array<float, 2> dryShadow { { 0.0f, 0.0f } }, dryShadowAsked { { 0.0f, 0.0f } }, dryShadowState { { 0.0f, 0.0f } };
     std::array<std::array<float, kBlock>, 2> wetBuffer {};
-    std::array<std::array<float, kPreDelaySize>, 2> preDelay {};
+    protocodus::dsp::filters::DelayLine<dsp_math::Float2, kPreDelaySize> preDelay {};
     RateBridge<2, 22050> bridge;
     Nave nave;
 };

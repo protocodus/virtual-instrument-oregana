@@ -7,6 +7,7 @@
 
 #include "ProtocodusDSP/Math/Builtins.h"
 #include "ProtocodusDSP/Math/FastMath.h"
+#include "ProtocodusDSP/Math/Random.h"
 #include "ProtocodusDSP/Math/Simd.h"
 
 #include <cstdint>
@@ -48,6 +49,7 @@ using dsp_math::Min;
 using dsp_math::MulAdd;
 using dsp_math::MulSub;
 using dsp_math::Pow;
+using dsp_math::Random;
 using dsp_math::Sin;
 using dsp_math::SinCos;
 using dsp_math::Sqrt;
@@ -86,9 +88,11 @@ inline Float4 Load4(const float* p) { return Float4::Load(p); }
 inline void Store4(float* p, Float4 v) { v.Store(p); }
 #endif
 
-// White noise in -1..1 from a 32-bit linear congruential generator (Numerical
-// Recipes' constants): each pipe owns one, so its turbulence is its own and a
-// render is the same every time.
+// Four-lane-matched white noise in -1..1 from a 32-bit linear congruential
+// generator (Numerical Recipes' constants): FluePipe and ReedPipe pair scalar
+// NextNoise(uint32_t&) with NextNoise(UInt4&) so four pipes stepped together
+// stay bit-identical to four stepped apart. Scalar-only PRNG streams use
+// protocodus::dsp::math::Random.
 inline float NextNoise(std::uint32_t& state) {
     state = state * 1664525u + 1013904223u;
     return static_cast<float>(static_cast<std::int32_t>(state)) * 4.6566129e-10f;

@@ -689,7 +689,7 @@ void Engine::Offer(int index, float given, int late, bool pallet) {
         s.offered = s.share = s.waver = s.retouch = 0.0f;
         s.lastDue = 0;
         const std::uint32_t seed = Hash(static_cast<std::uint32_t>(PipePlace(s.rank, s.key)) + 0x51ED270Bu) | 1u;
-        s.waverRandom = Hash(seed) | 1u;
+        s.waverRandom = Random(Hash(seed) | 1u);
         if (s.reed) reeds[static_cast<std::size_t>(s.index)].random = seed;
         else flues[static_cast<std::size_t>(s.index)].random = seed;
     }
@@ -1054,7 +1054,7 @@ void Engine::Tick() {
                 FluePipe& pipe = flues[static_cast<std::size_t>(s.index)];
                 if (s.retouch > 0.0f) pipe.SetTouch(s.retouch, s.retouchPallet);
                 if (s.lift > 0.0f) pipe.SetRelease(s.lift);
-                s.waver += kWaverPole * (NextNoise(s.waverRandom) - s.waver);
+                s.waver += kWaverPole * (static_cast<float>(s.waverRandom.Bipolar()) - s.waver);
                 pipe.wind = wind * (1.0f + waverDepth * s.waver);
                 pipe.Tick(stretch);
                 demand[s.division] += pipe.air * Sqrt(static_cast<double>(pipe.foot));
