@@ -4,6 +4,33 @@ What was put to the ear, what each letter was, which the owner chose and what
 that licensed. A measurement that settles a question is quoted where the
 question is, not here.
 
+## The resampler's band at a 44.1 kHz host (2026-12-10, 0.15.11)
+
+The engine runs at 48 kHz only; at other host rates it passes the shared
+library's `RateBridge` (64-tap Kaiser-sinc). With the stopband at the host's
+Nyquist, a 44.1 kHz host heard the top of the band droop: -0.34 dB at
+19 kHz, -4.63 dB at 20 kHz. Both a flat band and no fold-back at all are
+defensible, and they cost different things, so whether and how to restore
+the band was put to the ear: a set in
+`dsp-audit-2026-12-10/listening/oregana-rate-bridge/` in the project's
+files, the Plenum playing a bright high-register phrase at 44.1 kHz
+through `Instrument`, matched on whole-file RMS (trims at most 0.0002 dB:
+the restored treble sits about 47 dB under the whole file).
+
+| Letter | The bridge at 44.1 kHz | Chosen |
+| --- | --- | --- |
+| A (0.15.10, library 0.26.0) | stopband at the host's Nyquist: 4.6 dB down at 20 kHz, no fold-back | |
+| B | stopband where an image would fold into the audio band (the lower rate less 20 kHz, at its Nyquist below 40 kHz): flat to 20 kHz with the same 64 taps and latency; what folds lands between 20.1 and 22.05 kHz | **B**, the owner's choice (2026-12-10) |
+| C | a 128-tap kernel keeping the Nyquist stopband: flat, no fold-back, 29 samples more latency at 44.1 kHz and about 1.5x the bridge's CPU | |
+
+Licensed by that choice: the library's new design rule (ProtocodusDSP
+0.29.0) and Oregana's pin on it. Only hosts between 40 and 48 kHz change;
+48 kHz bypasses the bridge, and 88.2, 96 and 192 kHz render bit-identical.
+Churech's wet path uses the same bridge at rates other than 44.1 and
+48 kHz, so the verdict covers it too; it runs 44.1 kHz natively, and at
+its standard bridged rates (22.05, 32, 88.2, 96, 192 kHz) the kernel is
+unchanged. `Oregana.Churech` passes on the new pin.
+
 ## Low-wind speech, harmonic flutes, reeds and wind-off tremulant (2026-11-22, 0.12.4)
 
 Objective measurements settled six physical-model defects on `0.12.3` (`3e0a4ed`);

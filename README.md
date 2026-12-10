@@ -55,6 +55,10 @@ and plenty.
 
 ## Version history
 
+### 0.15.11 — 2026-12-10 — Flat to 20 kHz at 44.1 kHz
+
+- **The top of the band at a 44.1 kHz host (`ProtocodusDSP` v0.29.0).** The resampler's stopband now starts where an image would fold into the audio band instead of at the host's Nyquist, so at 44.1 kHz the organ and a sound played in are flat to 20 kHz, where they were 4.6 dB down (9.3 dB for a sound played in, which passes twice); what folds lands between 20.1 and 22.05 kHz. Same 64 taps and latency; 48 kHz and 88.2 kHz and above are unchanged. Chosen by ear by the owner on 2026-12-10 (`Docs/decisions.md`).
+
 ### 0.15.10 — 2026-12-10 — Output gains land on their targets
 
 - **Subnormal-free gains (`OreganaEngine.cpp`).** The division levels, the output Volume and the Room's dry and wet gains now arrive exactly on their targets (`SettlingGlide`). A muted division or a closed Room used to sink into subnormals after about 1.8 s, which cost the Rack host (it does not flush them) some 40 times the cost per sample until the next change.
@@ -768,8 +772,12 @@ correction and the corners of its losses move with the loop, and the pipe
 follows the bend within 0.7 cents. Fourteen of the 4,177 flues, all above
 3.9 kHz, have loops too short for that and do not bend. At 48 kHz the engine's
 samples go out untouched; at any other rate from 44.1 to 192 kHz they pass a
-64-tap windowed sinc, flat to 18 kHz at 44.1 kHz and to 20 kHz above 48 kHz
-with its images 80 dB down, by design and not yet measured.
+64-tap windowed sinc, flat to 20 kHz at every rate (within 0.01 dB at 20 kHz,
+measured at 44.1, 88.2, 96 and 192 kHz). Above 48 kHz its images are 80 dB
+down by design. At 44.1 kHz its stopband starts where an image would fold
+below 20 kHz rather than at the host's Nyquist (owner's choice by ear,
+2026-12-10): what the engine makes between 22.05 and 23.9 kHz folds, partly
+attenuated, to between 20.1 and 22.05 kHz, and nothing folds lower.
 A sound played in (the input, `Render`'s last buffers) is added to the
 organ's own where the Hauptwerk stands, ahead of the church, so the Room,
 the seat, the Volume and the output stage take it as they take the pipes;

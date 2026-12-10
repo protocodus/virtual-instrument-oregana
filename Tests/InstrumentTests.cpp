@@ -421,6 +421,18 @@ void InputPlaysInTheChurch() {
         }
     }
 
+    // The whole audio band passes at 44.1 kHz, in and out: the resampler's
+    // stopband starts where an image would fold below 20 kHz, not at the
+    // host's Nyquist (ProtocodusDSP's RateBridge), so 20 kHz keeps its level.
+    {
+        Rig reference, rig(44100.0);
+        const auto at48 = sine(20000.0, 48000.0), at441 = sine(20000.0, 44100.0);
+        const double level = Rms(PlayIn(reference, at48, 37), at48.size() / 2) / Rms(at48, 0);
+        const auto out = PlayIn(rig, at441, 37);
+        const double db = Db(Rms(out, out.size() / 2) / Rms(at441, 0) / level);
+        Expect(Abs(db) < 0.1, "InputPlaysInTheChurch", "20000 Hz played in at 44100 Hz against 48 kHz, dB", db);
+    }
+
     // The same samples however the host cuts its blocks.
     Rig a(44100.0), b(44100.0);
     const auto in = sine(440.0, 44100.0);
