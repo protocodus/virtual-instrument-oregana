@@ -1,6 +1,7 @@
 #include "OreganaEngine.h"
 
 #include "PipeRegulation.h"
+#include "ProtocodusDSP/Control/Smoother.h"
 
 #include <cstddef>
 #include <initializer_list>
@@ -172,6 +173,12 @@ constexpr float kGainStep = 0.001f;
 // registration's higher trim must not lift the loud one's stops while they
 // are still going in.
 constexpr float kGainRise = 0.0001f;
+// A gain lands on its target once it is within 1e-6 (-120 dB) of it. A plain
+// one-pole never arrives: toward 0 it decays into subnormals, which the Rack
+// host does not flush and which cost some 40 times more per sample.
+inline float GainGlide(float gain, float target) {
+    return protocodus::dsp::control::SettlingGlide(gain, target, target > gain ? kGainRise : kGainStep, 1.0e-6f);
+}
 
 // The noises at Action and Blower 1: a key's knock peaks near -38 dBFS and
 // the wind noise sits at -50 dBFS RMS, at the pipes (estimates).
@@ -1333,10 +1340,10 @@ void Engine::RenderChunk(float* left, float* right, int frames, float* const* di
         const auto at = static_cast<std::size_t>(i);
         float sound[2];
         box.Glide(kGainStep);
-        apartGain += (apartTarget > apartGain ? kGainRise : kGainStep) * (apartTarget - apartGain);
+        apartGain = GainGlide(apartGain, apartTarget);
         // At 0 dB a level is exactly 1, so the sound is the same sample for sample as without it.
         for (std::size_t d = 0; d < kDivisions; ++d)
-            levelGain[d] += (levelTarget[d] > levelGain[d] ? kGainRise : kGainStep) * (levelTarget[d] - levelGain[d]);
+            levelGain[d] = GainGlide(levelGain[d], levelTarget[d]);
         // What the church hears from the divisions after the first, in
         // their order: the Positiv, the Recit through its box, the Pedal.
         float apart[kDivisions - 1] = {};
@@ -1372,8 +1379,8 @@ void Engine::RenderChunk(float* left, float* right, int frames, float* const* di
         float roomLeft, roomRight;
         nave.Process(sound[0], sound[1], roomLeft, roomRight, apart);
         nave.Direct(sound[0], sound[1]);
-        dry += (dryTarget > dry ? kGainRise : kGainStep) * (dryTarget - dry);
-        wet += (wetTarget > wet ? kGainRise : kGainStep) * (wetTarget - wet);
+        dry = GainGlide(dry, dryTarget);
+        wet = GainGlide(wet, wetTarget);
         std::array<float, 2> frame { dry * sound[0] + wet * roomLeft, dry * sound[1] + wet * roomRight };
         output.Process(frame);
         left[i] = frame[0];

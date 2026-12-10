@@ -2095,6 +2095,25 @@ void AcousticFixesHold() {
     }
 }
 
+// A muted division's level glides to nothing and must land on it: a one-pole
+// that only approaches 0 sinks into subnormals, which the Rack host does not
+// flush (about 40 times the cost per sample, for good). Held keys keep the
+// sound non-zero, so a level left subnormal shows in the output.
+void GainsLandOnNothing() {
+    Bench bench;
+    bench.Draw({ kHwOctave8 });
+    bench.organ->KeyDown(kHauptwerk, 60, 80);
+    const double heard = bench.Play(0.5).Peak();
+    for (int d = 0; d < kDivisions; ++d) bench.Set(kMuteHauptwerk + d, 1.0);
+    const Take take = bench.Play(4.0);
+    std::size_t subnormal = 0;
+    for (std::size_t i = 0; i < take.left.size(); ++i)
+        for (const float x : { take.left[i], take.right[i] })
+            if (x != 0.0f && Abs(x) < 1.17549435e-38f) ++subnormal;
+    Expect(subnormal == 0, "GainsLandOnNothing", "no output sample is subnormal while the levels fall", static_cast<double>(subnormal));
+    Expect(heard > 0.0 && take.Rms(3.0, 4.0) == 0.0, "GainsLandOnNothing", "and a muted organ is exactly silent after 3 s", take.Rms(3.0, 4.0));
+}
+
 int main() {
     SilentUntilPlayed();
     PipesSoundAtTheirPitch();
@@ -2131,6 +2150,7 @@ int main() {
     ExtremesStayFinite();
     EveryControlTells();
     ThrownControlsDoNotClick();
+    GainsLandOnNothing();
     std::printf("%d failure%s\n", failures, failures == 1 ? "" : "s");
     return failures == 0 ? 0 : 1;
 }

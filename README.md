@@ -55,6 +55,10 @@ and plenty.
 
 ## Version history
 
+### 0.15.10 — 2026-12-10 — Output gains land on their targets
+
+- **Subnormal-free gains (`OreganaEngine.cpp`).** The division levels, the output Volume and the Room's dry and wet gains now arrive exactly on their targets (`SettlingGlide`). A muted division or a closed Room used to sink into subnormals after about 1.8 s, which cost the Rack host (it does not flush them) some 40 times the cost per sample until the next change.
+
 ### 0.15.9 — 2026-12-08 — Smoothstep Churech pre-delay crossfade and SplitMix64 wind/action noise
 
 - **Churech pre-delay crossfading (`Churech.h`).** Adopts `ProtocodusDSP::filters::DelayLine<Float2>` and `CrossfadeTap` for `preDelay`, replacing linear tap fades with a smoothstep crossfade and queued mid-fade retargets.
