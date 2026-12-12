@@ -214,17 +214,9 @@ constexpr std::array<int, kDivisions + 1> DivisionRanks() {
 constexpr std::array<int, kDivisions + 1> kDivisionRank = DivisionRanks();
 
 // A pipe's or a key's own share of an imperfection: the same every time.
-std::uint32_t Hash(std::uint32_t x) {
-    x ^= x >> 16;
-    x *= 0x7feb352du;
-    x ^= x >> 15;
-    x *= 0x846ca68bu;
-    x ^= x >> 16;
-    return x;
-}
 // 0..1, evenly.
 double Unit(int place, int what) {
-    const std::uint32_t h = Hash(static_cast<std::uint32_t>(place) * 0x9E3779B9u + static_cast<std::uint32_t>(what) * 0x85EBCA6Bu + 1u);
+    const std::uint32_t h = dsp_math::Mix32(static_cast<std::uint32_t>(place) * 0x9E3779B9u + static_cast<std::uint32_t>(what) * 0x85EBCA6Bu + 1u);
     return (h >> 8) * (1.0 / 16777216.0);
 }
 // -1..1, mostly near 0.
@@ -695,9 +687,9 @@ void Engine::Offer(int index, float given, int late, bool pallet) {
         s.active = s.resting = s.coupled = false;
         s.offered = s.share = s.waver = s.retouch = 0.0f;
         s.lastDue = 0;
-        const std::uint32_t seed = Hash(static_cast<std::uint32_t>(PipePlace(s.rank, s.key)) + 0x51ED270Bu) | 1u;
+        const std::uint32_t seed = dsp_math::Mix32(static_cast<std::uint32_t>(PipePlace(s.rank, s.key)) + 0x51ED270Bu) | 1u;
         // Keep `| 1u` on the seed hash: changing the stream breaks deterministic ParameterReach `wind 0.5 -> 0` margin.
-        s.waverRandom = Random(Hash(seed) | 1u);
+        s.waverRandom = Random(dsp_math::Mix32(seed) | 1u);
         if (s.reed) reeds[static_cast<std::size_t>(s.index)].random = seed;
         else flues[static_cast<std::size_t>(s.index)].random = seed;
     }
