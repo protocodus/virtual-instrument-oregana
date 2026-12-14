@@ -214,6 +214,7 @@ constexpr std::array<int, kDivisions + 1> DivisionRanks() {
 // A division's ranks are kRanks[kDivisionRank[d]] up to kDivisionRank[d + 1].
 constexpr std::array<int, kDivisions + 1> kDivisionRank = DivisionRanks();
 
+// A pipe's or a key's own share of an imperfection: the same every time.
 // 0..1, evenly.
 double Unit(int place, int what) {
     const std::uint32_t h = Mix32(static_cast<std::uint32_t>(place) * 0x9E3779B9u + static_cast<std::uint32_t>(what) * 0x85EBCA6Bu + 1u);
