@@ -72,6 +72,7 @@
 #include "Nave.h"
 #include "OreganaControls.h"
 #include "OutputStage.h"
+#include "ProtocodusDSP/Control/Drift.h"
 #include "Stops.h"
 #include "SwellBox.h"
 #include "Wind.h"
@@ -253,7 +254,8 @@ private:
     double spin = 1.0, stock = 1.0;                // the blower's speed and the wind in store, each 0..1
     std::array<Reservoir, kDivisions> reservoirs {};
     std::array<Tremulant, 2> tremulants {};        // Positiv, Recit
-    std::array<double, kDivisions> fullWind {}, demand {}, unrest {}, unrestSlow {};
+    std::array<double, kDivisions> fullWind {}, demand {};
+    std::array<protocodus::dsp::control::UnitDrift2, kDivisions> unrest {};
     std::array<float, kDivisions> pressure {};
     std::uint32_t unrestRandom = 1u;
 

@@ -25,6 +25,7 @@
 
 #include "DspMath.h"
 #include "Nave.h"
+#include "ProtocodusDSP/Control/Smoother.h"
 #include "ProtocodusDSP/Filters/DelayLine.h"
 #include "ProtocodusDSP/Filters/OnePole.h"
 #include "ProtocodusDSP/Filters/TptStateVariable.h"
@@ -268,16 +269,16 @@ public:
                     const float holdRatio = Clamp(duckSustain / (duckEnv + 1.0e-5f), 0.0f, 1.0f);
                     const float rel = duckReleaseFast + holdRatio * (duckReleaseSlow - duckReleaseFast);
                     duckEnv = Settled(duckEnv + (scMag > duckEnv ? duckAttack : rel) * (scMag - duckEnv));
-                    duckGain += Step(duckTarget - duckGain, duckGlide);
+                    duckGain = protocodus::dsp::control::Slew(duckGain, duckTarget, duckGlide);
                 }
 
                 if (glidesActive) {
-                    dry += Step(dryAsked - dry, hostGlide);
-                    wetGain += Step(wetAsked - wetGain, hostGlide);
-                    drySeatGain[0] += Step(drySeatGainAsked[0] - drySeatGain[0], hostGlide);
-                    drySeatGain[1] += Step(drySeatGainAsked[1] - drySeatGain[1], hostGlide);
-                    dryShadow[0] += Step(dryShadowAsked[0] - dryShadow[0], hostGlide);
-                    dryShadow[1] += Step(dryShadowAsked[1] - dryShadow[1], hostGlide);
+                    dry = protocodus::dsp::control::Slew(dry, dryAsked, hostGlide);
+                    wetGain = protocodus::dsp::control::Slew(wetGain, wetAsked, hostGlide);
+                    drySeatGain[0] = protocodus::dsp::control::Slew(drySeatGain[0], drySeatGainAsked[0], hostGlide);
+                    drySeatGain[1] = protocodus::dsp::control::Slew(drySeatGain[1], drySeatGainAsked[1], hostGlide);
+                    dryShadow[0] = protocodus::dsp::control::Slew(dryShadow[0], dryShadowAsked[0], hostGlide);
+                    dryShadow[1] = protocodus::dsp::control::Slew(dryShadow[1], dryShadowAsked[1], hostGlide);
                 }
 
                 const float l = inLeft[i], r = inRight[i];
@@ -357,7 +358,6 @@ private:
     struct Pass { float low = 0.0f, band = 0.0f; };
     using SvfCoefficients = protocodus::dsp::filters::TptSvfCoefficients<float>;
 
-    static float Step(float gap, float most) { return Abs(gap) <= most ? gap : (gap > 0.0f ? most : -most); }
     static float Settled(float x) { return FlushDenormal(x); }
     static float RationalLimit(float x, float knee, float ceiling) {
         const float a = Abs(x);
@@ -453,14 +453,14 @@ private:
             float others[kPlaces - 1], othersDiff[kPlaces - 1];
             if (glidesActive) {
                 for (std::size_t p = 0; p < kPlaces; ++p) {
-                    place[p] += Step(placeAsked[p] - place[p], churchGlide);
+                    place[p] = protocodus::dsp::control::Slew(place[p], placeAsked[p], churchGlide);
                     if (p > 0) {
                         others[p - 1] = place[p] * heard;
                         othersDiff[p - 1] = place[p] * heardDiff;
                     }
                 }
-                lowCutMix += Step(lowCutMixAsked - lowCutMix, churchGlide);
-                highCutMix += Step(highCutMixAsked - highCutMix, churchGlide);
+                lowCutMix = protocodus::dsp::control::Slew(lowCutMix, lowCutMixAsked, churchGlide);
+                highCutMix = protocodus::dsp::control::Slew(highCutMix, highCutMixAsked, churchGlide);
             } else {
                 for (std::size_t p = 1; p < kPlaces; ++p) {
                     others[p - 1] = place[p] * heard;

@@ -30,6 +30,7 @@
 
 #include "DspMath.h"
 #include "FluePipe.h"
+#include "ProtocodusDSP/Filters/OrificeFlow.h"
 
 #include <cstdint>
 
@@ -236,9 +237,7 @@ struct ReedPipe {
             const float white = NextNoise(seed);
             const float k = flow * open * (1.0f + noise * white);
             const float across = pressure - p0;
-            const float kz = k * k * impedance;
-            const float size = 0.5f * (Sqrt(kz * kz + 4.0f * k * k * Abs(across)) - kz);
-            const float through = across < 0.0f ? -size : size;
+            const float through = protocodus::dsp::filters::OrificeFlow::Loaded(across, k, impedance);
             p = p0 + impedance * through;
             // The boot fills through the toe hole and empties through the tongue;
             // once the pallet shuts (`target == 0`), negative backflow from a
@@ -313,9 +312,7 @@ struct ReedPipe {
             const Float4 white = NextNoise(seed);
             const Float4 k = flowC * open * (1.0f + noiseC * white);
             const Float4 across = pressure - p0;
-            const Float4 kz = k * k * impedanceC;
-            const Float4 size = 0.5f * (Sqrt(kz * kz + 4.0f * k * k * Abs(across)) - kz);
-            const Float4 through = Choose(across < zero, -size, size);
+            const Float4 through = protocodus::dsp::filters::OrificeFlow::Loaded(across, k, impedanceC);
             p = p0 + impedanceC * through;
             const Float4 gap = target - pressure;
             const Float4 outFlow = Choose(target > zero, through, Where(through > zero, through));

@@ -8,6 +8,7 @@
 #include "ProtocodusDSP/Math/Builtins.h"
 #include "ProtocodusDSP/Math/FastMath.h"
 #include "ProtocodusDSP/Math/Random.h"
+#include "ProtocodusDSP/Math/RandomBits.h"
 #include "ProtocodusDSP/Math/Simd.h"
 
 #include <cstdint>
@@ -39,6 +40,7 @@ using dsp_math::Hadamard4;
 using dsp_math::Hypot;
 using dsp_math::IsFinite;
 using dsp_math::IsSubnormal;
+using dsp_math::Lcg32;
 using dsp_math::Log;
 using dsp_math::Log10;
 using dsp_math::Log1p;
@@ -46,6 +48,7 @@ using dsp_math::Log2;
 using dsp_math::Lround;
 using dsp_math::Max;
 using dsp_math::Min;
+using dsp_math::Mix32;
 using dsp_math::MulAdd;
 using dsp_math::MulSub;
 using dsp_math::Pow;
@@ -94,12 +97,12 @@ inline void Store4(float* p, Float4 v) { v.Store(p); }
 // stay bit-identical to four stepped apart. Scalar-only PRNG streams use
 // protocodus::dsp::math::Random.
 inline float NextNoise(std::uint32_t& state) {
-    state = state * 1664525u + 1013904223u;
+    state = Lcg32(state);
     return static_cast<float>(static_cast<std::int32_t>(state)) * 4.6566129e-10f;
 }
 #if defined(OREGANA_FOUR)
 inline Float4 NextNoise(UInt4& state) {
-    state = state * 1664525u + 1013904223u;
+    state = Lcg32(state);
     Int4 signedState;
     dsp_math::MemCopy(&signedState, &state, sizeof signedState);
     return ToFloat(signedState) * 4.6566129e-10f;

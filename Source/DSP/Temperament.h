@@ -12,21 +12,21 @@
 // meantone is the tuning of the organs before him, with eight pure thirds
 // and a wolf between g sharp and e flat.
 
+#include "ProtocodusDSP/Control/Temperament.h"
+
 #include <array>
 
 namespace oregana {
 
-struct Temperament {
-    const char* name;
-    std::array<double, 12> cents;   // c, c sharp, d ... b
-};
+using Temperament = protocodus::dsp::control::TemperamentSpec;
 
 inline constexpr std::array<Temperament, 5> kTemperaments { {
-    { "Equal", { 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0 } },
-    { "Werckmeister III", { 11.73, 1.955, 3.91, 5.865, 1.955, 9.775, 0.0, 7.82, 3.91, 0.0, 7.82, 3.91 } },
-    { "Kirnberger III", { 10.265, 0.49, 3.422, 4.4, -3.421, 8.31, 0.489, 6.843, 2.445, 0.0, 6.355, -1.466 } },
-    { "Vallotti", { 5.865, 0.0, 1.955, 3.91, -1.955, 7.82, -1.955, 3.91, 1.955, 0.0, 5.865, -3.91 } },
-    { "Meantone", { 10.265, -13.686, 3.422, 20.53, -3.421, 13.687, -10.264, 6.843, -17.108, 0.0, 17.108, -6.843 } },
+    protocodus::dsp::control::GetHistoricalTemperament(protocodus::dsp::control::HistoricalTemperament::Equal),
+    protocodus::dsp::control::GetHistoricalTemperament(protocodus::dsp::control::HistoricalTemperament::WerckmeisterIII),
+    protocodus::dsp::control::GetHistoricalTemperament(protocodus::dsp::control::HistoricalTemperament::KirnbergerIII),
+    protocodus::dsp::control::GetHistoricalTemperament(protocodus::dsp::control::HistoricalTemperament::Vallotti),
+    { "Meantone",
+      protocodus::dsp::control::GetHistoricalTemperament(protocodus::dsp::control::HistoricalTemperament::QuarterCommaMeantone).cents },
 } };
 
 } // namespace oregana

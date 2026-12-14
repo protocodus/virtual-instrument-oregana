@@ -153,8 +153,10 @@ void PipesSoundAtTheirPitch() {
     bench.Set(kPitch, 415.0);
     Expect(Abs(CentsBetween(bench.organ->PipeHz(1, 69), 415.0)) < 1.0e-6, "PipesSoundAtTheirPitch", "a1 is the Pitch in any temperament",
            bench.organ->PipeHz(1, 69));
-    Expect(Abs(CentsBetween(bench.organ->PipeHz(1, 60), 415.0 * std::pow(2.0, -9.0 / 12.0)) - 11.73) < 1.0e-6, "PipesSoundAtTheirPitch",
-           "Werckmeister's c is 11.73 cents above equal", CentsBetween(bench.organ->PipeHz(1, 60), 415.0 * std::pow(2.0, -9.0 / 12.0)));
+    // Werckmeister III places C half a Pythagorean comma (6 * kPythagoreanFifthCents, ~11.730005 c) above equal.
+    const double werckmeisterC = 6.0 * protocodus::dsp::control::kPythagoreanFifthCents;
+    Expect(Abs(CentsBetween(bench.organ->PipeHz(1, 60), 415.0 * std::pow(2.0, -9.0 / 12.0)) - werckmeisterC) < 1.0e-6, "PipesSoundAtTheirPitch",
+           "Werckmeister's c is half a Pythagorean comma above equal", CentsBetween(bench.organ->PipeHz(1, 60), 415.0 * std::pow(2.0, -9.0 / 12.0)));
     // Host tuning is independent of both ends of the organ's Pitch control.
     for (const double cents : {-100.0, 100.0}) {
         const double pitch = cents < 0.0 ? 415.0 : 466.0;

@@ -81,9 +81,10 @@ constexpr WindSpec kWinding[kDivisions] = {
 constexpr int kFullChord[] = { 0, 7, 12, 16, 19, 24, 28, 31 };
 constexpr int kFullPedal[] = { 0, 12 };
 constexpr int kKeyOfC = kOrganC - kFirstNote;
-// The pressure's slow unrest: 0.3 % RMS as modelled (Wind at 0.5), noise
-// through two one-poles at 1 Hz, whose output is 0.0186 RMS.
-constexpr double kUnrest = 0.16, kUnrestPole = 0.0042;
+// The pressure's slow unrest: 0.3 % RMS as modelled (Wind at 0.5),
+// unit-variance white noise through UnitDrift2 at 1 Hz (NextNoise is uniform
+// in [-1, 1] with variance 1/3, so scaling by sqrt(3) gives unit variance).
+constexpr double kUnrestHz = 1.0, kUnrestDepth = 0.003, kSqrt3 = 1.7320508075688772;
 // A flue's own unrest. A held pipe is not steady: on a recorded organ the
 // fundamental of a single principal or flute wanders some 0.8 cents and
 // 0.14 dB RMS, evenly from 0.2 to 10 Hz and falling above, and where two
@@ -213,18 +214,9 @@ constexpr std::array<int, kDivisions + 1> DivisionRanks() {
 // A division's ranks are kRanks[kDivisionRank[d]] up to kDivisionRank[d + 1].
 constexpr std::array<int, kDivisions + 1> kDivisionRank = DivisionRanks();
 
-// A pipe's or a key's own share of an imperfection: the same every time.
-std::uint32_t Hash(std::uint32_t x) {
-    x ^= x >> 16;
-    x *= 0x7feb352du;
-    x ^= x >> 15;
-    x *= 0x846ca68bu;
-    x ^= x >> 16;
-    return x;
-}
 // 0..1, evenly.
 double Unit(int place, int what) {
-    const std::uint32_t h = Hash(static_cast<std::uint32_t>(place) * 0x9E3779B9u + static_cast<std::uint32_t>(what) * 0x85EBCA6Bu + 1u);
+    const std::uint32_t h = Mix32(static_cast<std::uint32_t>(place) * 0x9E3779B9u + static_cast<std::uint32_t>(what) * 0x85EBCA6Bu + 1u);
     return (h >> 8) * (1.0 / 16777216.0);
 }
 // -1..1, mostly near 0.
@@ -374,6 +366,7 @@ Engine::Engine() {
         if (d == kPedal) for (int key : kFullPedal) fullWind[static_cast<std::size_t>(d)] += fullAir[static_cast<std::size_t>(d)][static_cast<std::size_t>(kKeyOfC + key)];
         else for (int key : kFullChord) fullWind[static_cast<std::size_t>(d)] += fullAir[static_cast<std::size_t>(d)][static_cast<std::size_t>(kKeyOfC + key)];
         reservoirs[static_cast<std::size_t>(d)].Design(kWinding[d], kStepSeconds);
+        unrest[static_cast<std::size_t>(d)].Prepare(kUnrestHz, 1.0 / kStepSeconds);
     }
     for (int i = 0; i < kStopCount; ++i)
         sliderStep[static_cast<std::size_t>(i)] = static_cast<float>(kStepSeconds / (kSliderSeconds * (0.7 + 0.6 * Unit(i, kSlider))));
@@ -399,7 +392,8 @@ void Engine::Reset() {
         windUntil[d].fill(0);
         robbed[d].fill(1.0f);
         reservoirs[d].Reset();
-        demand[d] = unrest[d] = unrestSlow[d] = 0.0;
+        demand[d] = 0.0;
+        unrest[d].Reset();
         pressure[d] = 1.0f;
         for (auto& channel : bus[d]) channel.fill(0.0f);
         for (auto& rows : rowBus[d])
@@ -695,9 +689,9 @@ void Engine::Offer(int index, float given, int late, bool pallet) {
         s.active = s.resting = s.coupled = false;
         s.offered = s.share = s.waver = s.retouch = 0.0f;
         s.lastDue = 0;
-        const std::uint32_t seed = Hash(static_cast<std::uint32_t>(PipePlace(s.rank, s.key)) + 0x51ED270Bu) | 1u;
+        const std::uint32_t seed = Mix32(static_cast<std::uint32_t>(PipePlace(s.rank, s.key)) + 0x51ED270Bu) | 1u;
         // Keep `| 1u` on the seed hash: changing the stream breaks deterministic ParameterReach `wind 0.5 -> 0` margin.
-        s.waverRandom = Random(Hash(seed) | 1u);
+        s.waverRandom = Random(Mix32(seed) | 1u);
         if (s.reed) reeds[static_cast<std::size_t>(s.index)].random = seed;
         else flues[static_cast<std::size_t>(s.index)].random = seed;
     }
@@ -922,18 +916,15 @@ void Engine::SetBend(double bend) {
 
 void Engine::Tick() {
     if (bendAir != bendSet) {
-        const double gap = bendSet - bendAir;
-        bendAir = Abs(gap) <= kBendStep ? bendSet : bendAir + (gap > 0.0 ? kBendStep : -kBendStep);
+        bendAir = protocodus::dsp::control::Slew(bendAir, bendSet, kBendStep);
         stretch = bendAir == 0.0 ? 0.0f : StretchFor(bendAir);
     }
     if (widthSet != controls[kWidth]) {
-        const double gap = controls[kWidth] - widthSet;
-        widthSet = Abs(gap) <= kWidthStep ? controls[kWidth] : widthSet + (gap > 0.0 ? kWidthStep : -kWidthStep);
+        widthSet = protocodus::dsp::control::Slew(widthSet, controls[kWidth], kWidthStep);
         PlaceKeys();
     }
     if (roller != crescendo) {
-        const double gap = crescendo - roller;
-        roller = Abs(gap) <= kRollerStep ? crescendo : roller + (gap > 0.0 ? kRollerStep : -kRollerStep);
+        roller = protocodus::dsp::control::Slew(roller, crescendo, kRollerStep);
         const double at = roller * kCrescendoStages;
         int next = stage;
         while (next < kCrescendoStages && at >= next + 1) ++next;
@@ -948,7 +939,7 @@ void Engine::Tick() {
         const float at = slider[static_cast<std::size_t>(i)], target = sliderTarget[static_cast<std::size_t>(i)];
         const float step = sliderStep[static_cast<std::size_t>(i)];
         if (at == target) continue;
-        SetSlider(i, at < target ? Min(at + step, target) : Max(at - step, target));
+        SetSlider(i, protocodus::dsp::control::Slew(at, target, step));
         ++moving;
     }
     rub = static_cast<float>(kRubLevel * controls[kAction] * Min(moving, 3) / 3.0);
@@ -1009,8 +1000,7 @@ void Engine::Tick() {
     }
     double head = Min(1.0, stock / kKnee);
     if (supply == kWindBellows) head *= 1.0 - kWedge * live * (1.0 - stock);
-    const double lacking = controls[kPressure] - pressureSet;
-    pressureSet = Abs(lacking) <= kPressureStep ? controls[kPressure] : pressureSet + (lacking > 0.0 ? kPressureStep : -kPressureStep);
+    pressureSet = protocodus::dsp::control::Slew(pressureSet, controls[kPressure], kPressureStep);
     head *= pressureSet;
     diag.supply = head;
 
@@ -1021,9 +1011,8 @@ void Engine::Tick() {
         if (trembling != nullptr)
             trembling->Step(controls[d == kPositiv ? kTremulantPos : kTremulantRec] >= 0.5, depth, demand[d] / fullWind[d], reservoirs[d], head);
         reservoirs[d].Step(demand[d] / fullWind[d]);
-        unrestSlow[d] += kUnrestPole * (NextNoise(unrestRandom) - unrestSlow[d]);
-        unrest[d] += kUnrestPole * (unrestSlow[d] - unrest[d]);
-        double p = head * (1.0 + live * (reservoirs[d].pressure - 1.0 + kUnrest * unrest[d]));
+        const double drift = unrest[d].Process(static_cast<double>(NextNoise(unrestRandom)) * kSqrt3, 0.0);
+        double p = head * (1.0 + live * (reservoirs[d].pressure - 1.0 + kUnrestDepth * drift));
         // The tremulant's beat is its trunk's ring, which Wind does not scale,
         // so that a tremulant beats as it is set at any Wind: Wind sets how far
         // the reservoir's own sag, dip, bounce and unrest reach the pipes.

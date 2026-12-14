@@ -23,6 +23,7 @@
 // A tremulant spills wind from the division's trunk once a beat (Tremulant).
 
 #include "DspMath.h"
+#include "ProtocodusDSP/Oscillators/Quadrature.h"
 
 namespace oregana {
 
@@ -127,11 +128,10 @@ struct Tremulant {
         // 0.04 radians, where these series are exact to 1e-12.
         const double angle = turn * wind, a2 = angle * angle;
         const double turnCos = 1.0 - a2 * (0.5 - a2 * (1.0 / 24.0)), turnSin = angle * (1.0 - a2 * (1.0 / 6.0 - a2 * (1.0 / 120.0)));
-        const double c = cosine * turnCos - sine * turnSin, s = sine * turnCos + cosine * turnSin;
-        const double norm = 1.5 - 0.5 * (c * c + s * s);
-        beat = sine < 0.0 && s >= 0.0;
-        cosine = c * norm;
-        sine = s * norm;
+        const auto next = protocodus::dsp::oscillators::RotateQuadrature(cosine, sine, turnCos, turnSin);
+        beat = sine < 0.0 && next.sine >= 0.0;
+        cosine = next.cosine;
+        sine = next.sine;
     }
 };
 
