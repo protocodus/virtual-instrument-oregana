@@ -412,12 +412,11 @@ void Engine::Reset() {
     apartGain = apartTarget;
     levelGain = levelTarget;
     peaks.fill(0.0f);
-    for (auto& line : apartLine) line.fill(0.0f);
-    apartAt = 0;
+    for (auto& line : apartLine) line.Reset();
     presence = hum = hiss = rub = 0.0f;
     knocks.Clear();
     windNoise.Clear();
-    nave.Clear();
+    nave.Reset();
     output.Reset();
     diag = Diagnostics {};
     for (double& p : diag.pressure) p = 1.0;
@@ -984,8 +983,8 @@ void Engine::Tick() {
     // A tremulant's spilled wind is wind the supply gives too.
     taken += tremulants[0].spilled * fullWind[kPositiv] + tremulants[1].spilled * fullWind[kRecit];
     const double load = taken / full;
-    spin += supply == kWindBlower ? kSpinUp * (1.0 - spin) : -kSpinDown * spin;
-    if (spin < 1.0e-6) spin = 0.0;
+    spin = protocodus::dsp::control::SettlingGlide(
+        spin, supply == kWindBlower ? 1.0 : 0.0, supply == kWindBlower ? kSpinUp : kSpinDown, 1.0e-6);
     if (supply == kWindBellows) {
         if (load > 0.0) stock -= kBellowsLeak + kBellowsDrain * load;
         if (stock < kChangeover) {
@@ -1114,8 +1113,9 @@ void Engine::Tick() {
     // blower's hum as it turns, the chests' hiss as they hold pressure.
     // The blower is heard coming up to speed and running down as well.
     const bool turning = supply == kWindBlower ? spin < 0.98 : spin > 0.02;
-    presence += (speaking > 0 || turning ? kPresenceRise * (1.0f - presence) : -kPresenceFall * presence);
-    if (speaking == 0 && !turning && presence < 1.0e-4f) presence = 0.0f;
+    const bool activeNoise = speaking > 0 || turning;
+    presence = protocodus::dsp::control::SettlingGlide(
+        presence, activeNoise ? 1.0f : 0.0f, activeNoise ? kPresenceRise : kPresenceFall, 1.0e-4f);
     windNoise.SetSpin(spin);
     const float noise = static_cast<float>(kBlowerLevel * controls[kBlower]) * presence;
     hum = noise * static_cast<float>(spin);
@@ -1354,12 +1354,11 @@ void Engine::RenderChunk(float* left, float* right, int frames, float* const* di
                 auto& line = apartLine[2 * d + c];
                 const float metered = apartGain * (d == kRecit ? enclosed : level[d]);
                 peaks[d] = Max(peaks[d], metered < 0.0f ? -metered : metered);
-                line[static_cast<std::size_t>(apartAt)] = d == kRecit ? bare : bus[d][c][at];
+                line.Write(d == kRecit ? bare : bus[d][c][at]);
                 if (divisions != nullptr)
-                    divisions[2 * d + c][offset + i] = line[static_cast<std::size_t>((apartAt - late) & (kApartSize - 1))];
+                    divisions[2 * d + c][offset + i] = line.Tap(late);
             }
         }
-        apartAt = (apartAt + 1) & (kApartSize - 1);
         knocks.Process(sound[0], sound[1]);
         if (hum > 0.0f || hiss > 0.0f || rub > 0.0f) windNoise.Process(hum, hiss, rub, sound[0], sound[1]);
         if (input != nullptr) {

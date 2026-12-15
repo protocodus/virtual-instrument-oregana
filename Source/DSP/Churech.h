@@ -202,7 +202,7 @@ public:
     void Clear() {
         nave.Clear();
         bridge.Reset();
-        preDelay.Clear();
+        preDelay.Reset();
         tailGuard = 0;
         lowState = highState = {};
         for (auto& dc : dcBlocker) dc.Reset();
@@ -326,8 +326,8 @@ public:
     int ChurchLateSamples() const { return nativeRate ? 0 : bridge.LatencySamples(); }
     int Rate() const { return rate; }
     bool PreDelayHasSubnormals() const {
-        for (std::size_t i = 0; i < kPreDelaySize; ++i) {
-            const dsp_math::Float2 s = preDelay.ReadTap(i);
+        for (int i = 0; i < preDelay.Filled(); ++i) {
+            const dsp_math::Float2 s = preDelay.Tap(i);
             if (IsSubnormal(s[0]) || IsSubnormal(s[1])) return true;
         }
         return false;
@@ -501,8 +501,8 @@ private:
     }
 
     void Rest() {
-        nave.Clear();
-        preDelay.Clear();
+        nave.Reset();
+        preDelay.Reset();
         lowState = highState = {};
         for (auto& dc : dcBlocker) dc.Reset();
         dryShadowState.fill(0.0f);
@@ -541,7 +541,7 @@ private:
     std::array<float, 2> drySeatGain { { 1.0f, 1.0f } }, drySeatGainAsked { { 1.0f, 1.0f } };
     std::array<float, 2> dryShadow { { 0.0f, 0.0f } }, dryShadowAsked { { 0.0f, 0.0f } }, dryShadowState { { 0.0f, 0.0f } };
     std::array<std::array<float, kBlock>, 2> wetBuffer {};
-    protocodus::dsp::filters::DelayLine<dsp_math::Float2, kPreDelaySize> preDelay {};
+    protocodus::dsp::filters::LazyRing<dsp_math::Float2, kPreDelaySize> preDelay {};
     RateBridge<2, 22050> bridge;
     Nave nave;
 };

@@ -73,6 +73,7 @@
 #include "OreganaControls.h"
 #include "OutputStage.h"
 #include "ProtocodusDSP/Control/Drift.h"
+#include "ProtocodusDSP/Filters/DelayLine.h"
 #include "Stops.h"
 #include "SwellBox.h"
 #include "Wind.h"
@@ -143,9 +144,9 @@ public:
     template <int Frames>
     void CopyDivisionHistory(std::size_t channel, float* destination) const {
         static_assert(Frames > 0 && Frames + protocodus::OutputStage<2>::kMaximumDelay <= kApartSize);
-        const int first = apartAt - output.DelaySamples() - Frames;
+        const int oldestAgo = output.DelaySamples() + Frames - 1;
         for (int i = 0; i < Frames; ++i)
-            destination[i] = apartLine[channel][static_cast<std::size_t>((first + i) & (kApartSize - 1))];
+            destination[i] = apartLine[channel].Tap(oldestAgo - i);
     }
 
     // The output stage's look-ahead, samples: a front end reports it to its
@@ -301,8 +302,7 @@ private:
     // The divisions' levels (kLevelHauptwerk ..), gliding as the Volume does.
     std::array<float, kDivisions> levelGain {}, levelTarget {};
     std::array<float, kDivisions> peaks {};
-    std::array<std::array<float, kApartSize>, kDivisionOutputs> apartLine {};
-    int apartAt = 0;
+    std::array<protocodus::dsp::filters::LazyRing<float, kApartSize>, kDivisionOutputs> apartLine {};
     float presence = 0.0f, hum = 0.0f, hiss = 0.0f, rub = 0.0f;
     Knocks knocks;
     WindNoise windNoise;
