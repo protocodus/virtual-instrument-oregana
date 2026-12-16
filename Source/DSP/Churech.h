@@ -27,8 +27,8 @@
 #include "Nave.h"
 #include "ProtocodusDSP/Control/Smoother.h"
 #include "ProtocodusDSP/Filters/DelayLine.h"
+#include "ProtocodusDSP/Filters/LyapunovFilterGuard.h"
 #include "ProtocodusDSP/Filters/OnePole.h"
-#include "ProtocodusDSP/Filters/TptStateVariable.h"
 #include "RateBridge.h"
 
 #include <array>
@@ -93,6 +93,8 @@ public:
         limAttack = static_cast<float>(1.0 - Exp(-1.0 / (0.00015 * rate)));
         limRelease = static_cast<float>(1.0 - Exp(-1.0 / (0.070 * rate)));
         for (auto& dc : dcBlocker) dc.Set(static_cast<double>(churchRate), 10.0);
+        for (auto& f : lowCutFilter) f.Prepare(static_cast<double>(churchRate));
+        for (auto& f : highCutFilter) f.Prepare(static_cast<double>(churchRate));
         roomSet = false;
         Clear();
     }
@@ -204,7 +206,8 @@ public:
         bridge.Reset();
         preDelay.Reset();
         tailGuard = 0;
-        lowState = highState = {};
+        for (auto& f : lowCutFilter) f.Reset();
+        for (auto& f : highCutFilter) f.Reset();
         for (auto& dc : dcBlocker) dc.Reset();
         dryShadowState.fill(0.0f);
         duckEnv = duckSustain = 0.0f;
@@ -353,10 +356,10 @@ private:
     static constexpr float kCornerGlide = 0.25f;
     static constexpr float kLimThresh = 0.9660509f;                                  // -0.3 dBFS stereo-linked wet peak limiter
     static constexpr float kHeadroomKnee = 0.995f, kHeadroomCeiling = 0.999f;        // single-sample wet impulse safety guard
-    static constexpr float kButterworthDamping = 1.41421356f;
+    static constexpr double kButterworthQ = 0.70710678118654752440;
 
-    struct Pass { float low = 0.0f, band = 0.0f; };
-    using SvfCoefficients = protocodus::dsp::filters::TptSvfCoefficients<float>;
+    using CutFilter = protocodus::dsp::filters::LyapunovSvf<float>;
+    static_assert(alignof(CutFilter) <= 8, "LyapunovSvf<float> alignment must stay <= 8");
 
     static float Settled(float x) { return FlushDenormal(x); }
     static float RationalLimit(float x, float knee, float ceiling) {
@@ -385,17 +388,28 @@ private:
         highCut = highCutAsked;
         lowCutMix = lowCutMixAsked;
         highCutMix = highCutMixAsked;
-        lowCutFilter = DesignFilter(lowCut);
-        highCutFilter = DesignFilter(highCut);
+        UpdateCutFilters(lowCut, highCut);
         duckGain = duckTarget = 1.0f;
         duckSustain = 0.0f;
         hostGlidesLeft = 0;
         churchGlidesLeft = 0;
     }
 
-    SvfCoefficients DesignFilter(float hz) const {
-        const float g = static_cast<float>(Tan(kPi * Clamp(static_cast<double>(hz), 10.0, 0.45 * churchRate) / churchRate));
-        return SvfCoefficients::FromPrewarped(g, kButterworthDamping);
+    void UpdateLowCutFilter(float hz) {
+        const double fc = Clamp(static_cast<double>(hz), 10.0, 0.45 * churchRate);
+        for (auto& f : lowCutFilter)
+            f.SetParameters(protocodus::dsp::filters::TptSvfMode::HighPass, fc, kButterworthQ);
+    }
+
+    void UpdateHighCutFilter(float hz) {
+        const double fc = Clamp(static_cast<double>(hz), 10.0, 0.45 * churchRate);
+        for (auto& f : highCutFilter)
+            f.SetParameters(protocodus::dsp::filters::TptSvfMode::LowPass, fc, kButterworthQ);
+    }
+
+    void UpdateCutFilters(float lowHz, float highHz) {
+        UpdateLowCutFilter(lowHz);
+        UpdateHighCutFilter(highHz);
     }
 
     void HostTurn() {
@@ -412,12 +426,12 @@ private:
         if (lowCut != lowCutAsked) {
             lowCut *= static_cast<float>(Pow(static_cast<double>(lowCutAsked / lowCut), static_cast<double>(kCornerGlide)));
             if (Abs(lowCut - lowCutAsked) <= 1.0e-3f * lowCutAsked) lowCut = lowCutAsked;
-            lowCutFilter = DesignFilter(lowCut);
+            UpdateLowCutFilter(lowCut);
         }
         if (highCut != highCutAsked) {
             highCut *= static_cast<float>(Pow(static_cast<double>(highCutAsked / highCut), static_cast<double>(kCornerGlide)));
             if (Abs(highCut - highCutAsked) <= 1.0e-3f * highCutAsked) highCut = highCutAsked;
-            highCutFilter = DesignFilter(highCut);
+            UpdateHighCutFilter(highCut);
         }
         preDelayTap.Retarget(static_cast<std::size_t>(preDelayAsked));
     }
@@ -473,19 +487,19 @@ private:
             float ears[2] = { roomLeft, roomRight };
             if (lowCutMix > 0.0f) {
                 for (std::size_t c = 0; c < 2; ++c) {
-                    const auto out = lowCutFilter.Process(ears[c], lowState[c].band, lowState[c].low, Settled);
-                    ears[c] += lowCutMix * (out.high - ears[c]);
+                    const float hp = lowCutFilter[c].Process(ears[c]);
+                    ears[c] += lowCutMix * (hp - ears[c]);
                 }
             } else {
-                lowState = {};
+                for (auto& f : lowCutFilter) f.Reset();
             }
             if (highCutMix > 0.0f) {
                 for (std::size_t c = 0; c < 2; ++c) {
-                    const auto out = highCutFilter.Process(ears[c], highState[c].band, highState[c].low, Settled);
-                    ears[c] += highCutMix * (out.low - ears[c]);
+                    const float lp = highCutFilter[c].Process(ears[c]);
+                    ears[c] += highCutMix * (lp - ears[c]);
                 }
             } else {
-                highState = {};
+                for (auto& f : highCutFilter) f.Reset();
             }
             outLeft[i] = ears[0];
             outRight[i] = ears[1];
@@ -503,7 +517,8 @@ private:
     void Rest() {
         nave.Reset();
         preDelay.Reset();
-        lowState = highState = {};
+        for (auto& f : lowCutFilter) f.Reset();
+        for (auto& f : highCutFilter) f.Reset();
         for (auto& dc : dcBlocker) dc.Reset();
         dryShadowState.fill(0.0f);
         limEnv = 0.0f;
@@ -521,9 +536,8 @@ private:
     double preDelayFadeStep = 1.0 / static_cast<double>(Nave::kFadeSamples);
     protocodus::dsp::filters::CrossfadeTap preDelayTap {};
     std::array<float, kPlaces> place {}, placeAsked {};
-    std::array<Pass, 2> lowState {}, highState {};
-    SvfCoefficients lowCutFilter { kButterworthDamping, 1.0f, 0.0f, 0.0f };
-    SvfCoefficients highCutFilter { kButterworthDamping, 1.0f, 0.0f, 0.0f };
+    std::array<CutFilter, 2> lowCutFilter {};
+    std::array<CutFilter, 2> highCutFilter {};
     float lowCut = 20.0f, highCut = 20000.0f, lowCutAsked = 20.0f, highCutAsked = 20000.0f;
     float lowCutMix = 0.0f, lowCutMixAsked = 0.0f, highCutMix = 0.0f, highCutMixAsked = 0.0f;
     float duckEnv = 0.0f, duckSustain = 0.0f, duckGain = 1.0f, duckTarget = 1.0f, duckAsked = 0.0f;

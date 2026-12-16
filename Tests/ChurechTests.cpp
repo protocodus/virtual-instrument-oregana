@@ -968,6 +968,78 @@ void PreDelayQueuedRetarget() {
     }
 }
 
+void CutsButterworthAndModulationStability() {
+    // 1. Direct Butterworth LP/HP response check on LyapunovSvf<float> at 48 kHz:
+    //    -3.01 dB at fc, ~ -12.04 dB an octave into the stopband (bilinear prewarped).
+    constexpr double sr = 48000.0;
+    constexpr double qButterworth = 0.70710678118654752440;
+    auto measureSteadyDb = [](protocodus::dsp::filters::TptSvfMode mode, double fc, double freq) {
+        protocodus::dsp::filters::LyapunovSvf<float> f;
+        f.Prepare(sr);
+        f.SetParameters(mode, fc, qButterworth);
+        const int settle = 4800;
+        const int measure = 4800;
+        double sumSq = 0.0;
+        for (int i = 0; i < settle + measure; ++i) {
+            const float x = static_cast<float>(std::sin(kTwoPi * freq * static_cast<double>(i) / sr));
+            const float y = f.Process(x);
+            if (i >= settle) sumSq += static_cast<double>(y) * y;
+        }
+        return 10.0 * std::log10((sumSq / measure) / 0.5 + 1.0e-30);
+    };
+
+    const double hpAtFc = measureSteadyDb(protocodus::dsp::filters::TptSvfMode::HighPass, 500.0, 500.0);
+    const double hpOctBelow = measureSteadyDb(protocodus::dsp::filters::TptSvfMode::HighPass, 500.0, 250.0);
+    const double lpAtFc = measureSteadyDb(protocodus::dsp::filters::TptSvfMode::LowPass, 2000.0, 2000.0);
+    const double lpOctAbove = measureSteadyDb(protocodus::dsp::filters::TptSvfMode::LowPass, 2000.0, 4000.0);
+    Expect(Abs(hpAtFc + 3.0103) < 0.05, "CutsButterworth", "LyapunovSvf HP -3.01 dB at 500 Hz corner", hpAtFc);
+    Expect(Abs(hpOctBelow + 12.29) < 0.15, "CutsButterworth", "LyapunovSvf HP ~ -12.3 dB at 250 Hz (1 oct below)", hpOctBelow);
+    Expect(Abs(lpAtFc + 3.0103) < 0.05, "CutsButterworth", "LyapunovSvf LP -3.01 dB at 2000 Hz corner", lpAtFc);
+    Expect(Abs(lpOctAbove + 12.66) < 0.15, "CutsButterworth", "LyapunovSvf LP ~ -12.7 dB at 4000 Hz (1 oct above)", lpOctAbove);
+
+    // 2. Rapid cutoff modulation through Churech stays finite and returns to exact silence after Clear().
+    auto chA = std::make_unique<Churech>();
+    auto chB = std::make_unique<Churech>();
+    chA->Prepare(48000);
+    chB->Prepare(48000);
+    Churech::Controls c = Wet();
+    c.type = Churech::kChapel;
+    c.lowCutHz = 400.0;
+    c.highCutHz = 3000.0;
+    chA->Set(c);
+    chB->Set(c);
+
+    std::vector<float> in(64), outL(64), outR(64), outL2(64), outR2(64);
+    bool allFinite = true;
+    for (int b = 0; b < 60; ++b) {
+        c.lowCutHz = (b % 2 == 0) ? 80.0 : 950.0;
+        c.highCutHz = (b % 2 == 0) ? 1200.0 : 12000.0;
+        chA->Set(c);
+        for (int i = 0; i < 64; ++i)
+            in[static_cast<std::size_t>(i)] = 0.35f * static_cast<float>(std::sin(kTwoPi * 330.0 * static_cast<double>(b * 64 + i) / 48000.0));
+        chA->Process(in.data(), in.data(), outL.data(), outR.data(), 64);
+        for (int i = 0; i < 64; ++i)
+            if (!IsFinite(outL[static_cast<std::size_t>(i)]) || !IsFinite(outR[static_cast<std::size_t>(i)])) allFinite = false;
+    }
+    Expect(allFinite, "CutsModulation", "rapidly modulated low/high cut remains finite", allFinite ? 1.0 : 0.0);
+
+    // 3. Clear() resets cut filter states identically to a freshly prepared instance.
+    c.lowCutHz = 400.0;
+    c.highCutHz = 3000.0;
+    chA->Set(c);
+    chA->Clear();
+    chB->Set(c);
+    for (int i = 0; i < 64; ++i) in[static_cast<std::size_t>(i)] = Tone(static_cast<std::size_t>(i), 48000);
+    chA->Process(in.data(), in.data(), outL.data(), outR.data(), 64);
+    chB->Process(in.data(), in.data(), outL2.data(), outR2.data(), 64);
+    double maxDiff = 0.0;
+    for (int i = 0; i < 64; ++i) {
+        maxDiff = Max(maxDiff, static_cast<double>(Abs(outL[static_cast<std::size_t>(i)] - outL2[static_cast<std::size_t>(i)])));
+        maxDiff = Max(maxDiff, static_cast<double>(Abs(outR[static_cast<std::size_t>(i)] - outR2[static_cast<std::size_t>(i)])));
+    }
+    Expect(maxDiff == 0.0, "CutsReset", "Clear() with active cuts matches fresh Churech bit-for-bit", maxDiff);
+}
+
 } // namespace
 
 int main() {
@@ -1000,6 +1072,7 @@ int main() {
     GoldenRatioCruciformAndEastChoir();
     DcBlockerNoSubnormalsAndLowHostRates();
     PreDelayQueuedRetarget();
+    CutsButterworthAndModulationStability();
     std::printf("%s: %d failure(s)\n", failures == 0 ? "CHURECH_PASS" : "CHURECH_FAIL", failures);
     return failures == 0 ? 0 : 1;
 }
