@@ -247,7 +247,7 @@ double Stand(int division, int key) {
 
 double Sanitized(int index, double value) {
     const ControlInfo& c = kControlInfo[static_cast<std::size_t>(index)];
-    if (!(value == value)) return c.initial;
+    if (!IsFinite(value)) return c.initial;
     value = Clamp(value, c.min, c.max);
     return c.steps > 0 ? Floor(value + 0.5) : value;
 }
@@ -447,7 +447,7 @@ void Engine::SetControls(const Controls& next) {
 }
 
 void Engine::SetMasterTune(double cents) {
-    cents = cents == cents ? Clamp(cents, -100.0, 100.0) : 0.0;
+    cents = IsFinite(cents) ? Clamp(cents, -100.0, 100.0) : 0.0;
     if (cents == masterTuneCents) return;
     masterTuneCents = cents;
     masterTuneRatio = Exp2(cents / 1200.0);
@@ -528,7 +528,7 @@ void Engine::Apply(const Controls& before, bool all) {
 
 void Engine::SetSwell(double position) {
     const double before = swell;
-    swell = position == position ? Clamp(position, 0.0, 1.0) : 1.0;
+    swell = IsFinite(position) ? Clamp(position, 0.0, 1.0) : 1.0;
     // The shutters meet their frame at either end of the pedal's travel, as
     // hard as the pedal was moving.
     if (swell != before && (swell == 0.0 || swell == 1.0) && controls[kAction] > 0.0)
@@ -537,7 +537,7 @@ void Engine::SetSwell(double position) {
 }
 
 void Engine::SetCrescendo(double position) {
-    crescendo = position == position ? Clamp(position, 0.0, 1.0) : 0.0;
+    crescendo = IsFinite(position) ? Clamp(position, 0.0, 1.0) : 0.0;
 }
 
 // What the knobs and the roller want drawn, and what every key then gives.
@@ -911,7 +911,7 @@ void Engine::AllSoundOff() {
 constexpr double kBendStep = Engine::kBendDegrees * kStepSeconds / 0.030;
 
 void Engine::SetBend(double bend) {
-    bendSet = kBendDegrees * Clamp(bend == bend ? bend : 0.0, -1.0, 1.0);
+    bendSet = kBendDegrees * Clamp(IsFinite(bend) ? bend : 0.0, -1.0, 1.0);
 }
 
 void Engine::Tick() {
@@ -1159,14 +1159,13 @@ void Engine::RenderChunk(float* left, float* right, int frames, float* const* di
         int i = 0;
 #if defined(OREGANA_FOUR)
         for (; i + 4 <= frames - from; i += 4) {
-            Float4 heard, toLeft, toRight;
-            __builtin_memcpy(&heard, sound + i, sizeof heard);
-            __builtin_memcpy(&toLeft, busLeft + i, sizeof toLeft);
-            __builtin_memcpy(&toRight, busRight + i, sizeof toRight);
+            const Float4 heard = Float4::Load(sound + i);
+            Float4 toLeft = Float4::Load(busLeft + i);
+            Float4 toRight = Float4::Load(busRight + i);
             toLeft += gainLeft * heard;
             toRight += gainRight * heard;
-            __builtin_memcpy(busLeft + i, &toLeft, sizeof toLeft);
-            __builtin_memcpy(busRight + i, &toRight, sizeof toRight);
+            toLeft.Store(busLeft + i);
+            toRight.Store(busRight + i);
         }
 #endif
         for (; i < frames - from; ++i) {
@@ -1244,11 +1243,10 @@ void Engine::RenderChunk(float* left, float* right, int frames, float* const* di
                         const float gain = s.hearGain[side];
 #if defined(OREGANA_FOUR)
                         for (int i = 0; i < kHearBlock; i += 4) {
-                            Float4 sum, from;
-                            __builtin_memcpy(&sum, heard + i, sizeof sum);
-                            __builtin_memcpy(&from, told + i, sizeof from);
+                            Float4 sum = Float4::Load(heard + i);
+                            const Float4 from = Float4::Load(told + i);
                             sum += gain * from;
-                            __builtin_memcpy(heard + i, &sum, sizeof sum);
+                            sum.Store(heard + i);
                         }
 #else
                         for (int i = 0; i < kHearBlock; ++i) heard[i] += gain * told[i];

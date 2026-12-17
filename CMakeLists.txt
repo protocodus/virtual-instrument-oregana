@@ -60,6 +60,10 @@ else()
 endif()
 
 add_subdirectory(External/ProtocodusDSP)
+get_target_property(OREGANA_PROTOCODUS_INCLUDES ProtocodusDSP INTERFACE_INCLUDE_DIRECTORIES)
+if(OREGANA_PROTOCODUS_INCLUDES)
+    set_target_properties(ProtocodusDSP PROPERTIES INTERFACE_SYSTEM_INCLUDE_DIRECTORIES "${OREGANA_PROTOCODUS_INCLUDES}")
+endif()
 
 add_library(OreganaDSP STATIC ${OREGANA_DSP_SOURCES} ${OREGANA_DSP_HEADERS})
 target_include_directories(OreganaDSP PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/Source")
@@ -80,7 +84,7 @@ if(NOT MSVC)
         CXX_STANDARD 17
         CXX_STANDARD_REQUIRED ON
         CXX_EXTENSIONS OFF)
-    target_compile_options(OreganaDSPCxx17 PRIVATE ${OREGANA_WARNINGS} -fno-builtin -fno-exceptions)
+    target_compile_options(OreganaDSPCxx17 PRIVATE ${OREGANA_WARNINGS} -Werror -fno-builtin -fno-exceptions)
 endif()
 
 find_package(Threads REQUIRED)
@@ -195,7 +199,7 @@ if(BUILD_TESTING)
     # The committed regulation table is what sounding every pipe afresh gives.
     add_test(NAME Oregana.PipeRegulation
              COMMAND GeneratePipeRegulation --check "${CMAKE_CURRENT_SOURCE_DIR}/Source/DSP/PipeRegulation.h")
-    set_tests_properties(Oregana.PipeRegulation PROPERTIES TIMEOUT 900)
+    set_tests_properties(Oregana.PipeRegulation PROPERTIES LABELS audio TIMEOUT 900)
 
     # U4 input fuzzing. OreganaDspFuzzReplay is the harness with
     # FuzzHarness.h's main, replaying Tests/Fixtures/fuzz/ and then seeded

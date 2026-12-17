@@ -89,7 +89,7 @@ public:
         duckSustainCoeff = static_cast<float>(1.0 - Exp(-1.0 / (0.35 * rate)));
         duckGlide = static_cast<float>(1.0 / (0.01 * rate));
         meterDecay = static_cast<float>(Exp(-1.0 / (0.28 * rate)));
-        dryShadowPole = static_cast<float>(Exp(-kTwoPi * 2800.0 / rate));
+        dryShadowFilter.Set(2800.0, static_cast<double>(rate));
         limAttack = static_cast<float>(1.0 - Exp(-1.0 / (0.00015 * rate)));
         limRelease = static_cast<float>(1.0 - Exp(-1.0 / (0.070 * rate)));
         for (auto& dc : dcBlocker) dc.Set(static_cast<double>(churchRate), 10.0);
@@ -209,7 +209,7 @@ public:
         for (auto& f : lowCutFilter) f.Reset();
         for (auto& f : highCutFilter) f.Reset();
         for (auto& dc : dcBlocker) dc.Reset();
-        dryShadowState.fill(0.0f);
+        dryShadowFilter.Reset();
         duckEnv = duckSustain = 0.0f;
         untilHostTurn = 0;
         untilChurchTurn = 0;
@@ -287,14 +287,16 @@ public:
                 const float l = inLeft[i], r = inRight[i];
                 float seatedL = l, seatedR = r;
                 if (seatActive) {
-                    const float dryLowL = dryShadowState[0] = Settled(l + dryShadowPole * (dryShadowState[0] - l));
-                    const float dryLowR = dryShadowState[1] = Settled(r + dryShadowPole * (dryShadowState[1] - r));
+                    const dsp_math::Double2 dryLow = dryShadowFilter.Low(
+                        dsp_math::Double2::Of(static_cast<double>(l), static_cast<double>(r)));
+                    const float dryLowL = static_cast<float>(dryLow[0]);
+                    const float dryLowR = static_cast<float>(dryLow[1]);
                     if (drySeatGain[0] != 1.0f || drySeatGain[1] != 1.0f || dryShadow[0] != 0.0f || dryShadow[1] != 0.0f) {
                         seatedL = (l + dryShadow[0] * (dryLowL - l)) * drySeatGain[0];
                         seatedR = (r + dryShadow[1] * (dryLowR - r)) * drySeatGain[1];
                     }
                 } else {
-                    dryShadowState[0] = dryShadowState[1] = 0.0f;
+                    dryShadowFilter.Reset();
                 }
 
                 const float wd = wetGain * duckGain;
@@ -360,6 +362,8 @@ private:
 
     using CutFilter = protocodus::dsp::filters::LyapunovSvf<float>;
     static_assert(alignof(CutFilter) <= 8, "LyapunovSvf<float> alignment must stay <= 8");
+    static_assert(alignof(protocodus::dsp::filters::OnePolePair) <= 8,
+                  "OnePolePair alignment must stay <= 8");
 
     static float Settled(float x) { return FlushDenormal(x); }
     static float RationalLimit(float x, float knee, float ceiling) {
@@ -520,7 +524,7 @@ private:
         for (auto& f : lowCutFilter) f.Reset();
         for (auto& f : highCutFilter) f.Reset();
         for (auto& dc : dcBlocker) dc.Reset();
-        dryShadowState.fill(0.0f);
+        dryShadowFilter.Reset();
         limEnv = 0.0f;
         tailGuard = 0;
         resting = true;
@@ -550,10 +554,10 @@ private:
     double lastWidth = -1.0, lastSeat = 0.0, lastMod = -1.0, lastEarlyKnob = -1.0, lastDist = -1.0, lastLoft = -1.0;
     float dry = 1.0f, wetGain = 0.0f, dryAsked = 1.0f, wetAsked = 0.0f;
     float hostGlide = 0.0f, churchGlide = 0.0f;
-    float dryShadowPole = 0.0f;
+    protocodus::dsp::filters::OnePolePair dryShadowFilter {};
     std::array<protocodus::dsp::filters::DcBlocker, 2> dcBlocker {};
     std::array<float, 2> drySeatGain { { 1.0f, 1.0f } }, drySeatGainAsked { { 1.0f, 1.0f } };
-    std::array<float, 2> dryShadow { { 0.0f, 0.0f } }, dryShadowAsked { { 0.0f, 0.0f } }, dryShadowState { { 0.0f, 0.0f } };
+    std::array<float, 2> dryShadow { { 0.0f, 0.0f } }, dryShadowAsked { { 0.0f, 0.0f } };
     std::array<std::array<float, kBlock>, 2> wetBuffer {};
     protocodus::dsp::filters::LazyRing<dsp_math::Float2, kPreDelaySize> preDelay {};
     RateBridge<2, 22050> bridge;
