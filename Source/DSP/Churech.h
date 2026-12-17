@@ -89,7 +89,11 @@ public:
         duckSustainCoeff = static_cast<float>(1.0 - Exp(-1.0 / (0.35 * rate)));
         duckGlide = static_cast<float>(1.0 / (0.01 * rate));
         meterDecay = static_cast<float>(Exp(-1.0 / (0.28 * rate)));
-        dryShadowFilter.Set(2800.0, static_cast<double>(rate));
+        const double shadowPole = Exp(-kTwoPi * 2800.0 / rate);
+        dryShadowFilter.SetCoefficients(
+            dsp_math::Double2::Splat(1.0 - shadowPole),
+            dsp_math::Double2::Splat(0.0),
+            dsp_math::Double2::Splat(-shadowPole));
         limAttack = static_cast<float>(1.0 - Exp(-1.0 / (0.00015 * rate)));
         limRelease = static_cast<float>(1.0 - Exp(-1.0 / (0.070 * rate)));
         for (auto& dc : dcBlocker) dc.Set(static_cast<double>(churchRate), 10.0);
@@ -287,7 +291,7 @@ public:
                 const float l = inLeft[i], r = inRight[i];
                 float seatedL = l, seatedR = r;
                 if (seatActive) {
-                    const dsp_math::Double2 dryLow = dryShadowFilter.Low(
+                    const dsp_math::Double2 dryLow = dryShadowFilter.Process(
                         dsp_math::Double2::Of(static_cast<double>(l), static_cast<double>(r)));
                     const float dryLowL = static_cast<float>(dryLow[0]);
                     const float dryLowR = static_cast<float>(dryLow[1]);
@@ -362,8 +366,8 @@ private:
 
     using CutFilter = protocodus::dsp::filters::LyapunovSvf<float>;
     static_assert(alignof(CutFilter) <= 8, "LyapunovSvf<float> alignment must stay <= 8");
-    static_assert(alignof(protocodus::dsp::filters::OnePolePair) <= 8,
-                  "OnePolePair alignment must stay <= 8");
+    static_assert(alignof(protocodus::dsp::filters::OnePoleSectionPair) <= 8,
+                  "OnePoleSectionPair alignment must stay <= 8");
 
     static float Settled(float x) { return FlushDenormal(x); }
     static float RationalLimit(float x, float knee, float ceiling) {
@@ -554,7 +558,7 @@ private:
     double lastWidth = -1.0, lastSeat = 0.0, lastMod = -1.0, lastEarlyKnob = -1.0, lastDist = -1.0, lastLoft = -1.0;
     float dry = 1.0f, wetGain = 0.0f, dryAsked = 1.0f, wetAsked = 0.0f;
     float hostGlide = 0.0f, churchGlide = 0.0f;
-    protocodus::dsp::filters::OnePolePair dryShadowFilter {};
+    protocodus::dsp::filters::OnePoleSectionPair dryShadowFilter {};
     std::array<protocodus::dsp::filters::DcBlocker, 2> dcBlocker {};
     std::array<float, 2> drySeatGain { { 1.0f, 1.0f } }, drySeatGainAsked { { 1.0f, 1.0f } };
     std::array<float, 2> dryShadow { { 0.0f, 0.0f } }, dryShadowAsked { { 0.0f, 0.0f } };
